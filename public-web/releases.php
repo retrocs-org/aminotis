@@ -15,7 +15,7 @@ function aminotis_repository(): string
 
 function aminotis_release_fetch(string $repository): array
 {
-    $url = 'https://api.github.com/repos/' . $repository . '/releases/latest';
+    $url = 'https://api.github.com/repos/' . $repository . '/releases?per_page=30';
     $headers = ['User-Agent: AmiNotis-website', 'Accept: application/vnd.github+json'];
     if (function_exists('curl_init')) {
         $curl = curl_init($url);
@@ -112,7 +112,7 @@ function aminotis_release_catalog(?callable $fetch = null, ?string $cache = null
         $fetch ??= 'aminotis_release_fetch';
         [$status, $body] = $fetch($repository);
         $raw = $status === 200 && strlen($body) <= AN_RELEASE_LIMIT ? json_decode($body, true) : null;
-        $success = $status === 404 || (is_array($raw) && aminotis_release_payload($raw, $repository) !== null);
+        $success = $status === 404 || (is_array($raw) && array_values($raw) === $raw);
         if ($success) {
             $record = ['raw' => $raw, 'confirmed' => $now];
         }
@@ -136,8 +136,21 @@ function aminotis_release_catalog(?callable $fetch = null, ?string $cache = null
     }
     $confirmed = $record['confirmed'] ?? 0;
     $recent = $confirmed > 0 && $now - $confirmed < AN_RELEASE_STALE;
-    $release = $recent && is_array($record['raw'] ?? null) ? aminotis_release_payload($record['raw'], $repository) : null;
+    $releases = [];
+    if ($recent && is_array($record['raw'] ?? null)) {
+        // An existing cache may contain a single release from the old endpoint.
+        $entries = isset($record['raw']['tag_name']) ? [$record['raw']] : $record['raw'];
+        foreach ($entries as $entry) {
+            $release = is_array($entry) ? aminotis_release_payload($entry, $repository) : null;
+            if ($release !== null) {
+                $releases[$release['version']] ??= $release;
+            }
+        }
+        uksort($releases, static fn(string $a, string $b): int => version_compare($b, $a));
+    }
+    $releases = array_values($releases);
+    $release = $releases[0] ?? null;
     $available = $recent && !$offline && empty($record['failed']);
-    return ['release' => $release, 'status' => $release !== null ?
+    return ['release' => $release, 'earlier' => array_slice($releases, 1), 'status' => $release !== null ?
         ($available ? 'ready' : 'stale') : ($available ? 'unreleased' : 'unavailable')];
 }

@@ -1,6 +1,6 @@
 # AmiNotis PHP website
 
-The Downloads section queries the latest stable GitHub release for
+The Downloads section queries published GitHub releases for
 `retrocs-org/aminotis`. To select another public repository, set
 `AMINOTIS_GITHUB_REPOSITORY` to its owner and repository name. PHP needs
 HTTPS access to `api.github.com` and cURL or HTTPS streams. A GitHub token
@@ -11,6 +11,8 @@ runtime and SDK assets using the names documented in
 [`RELEASING.md`](../RELEASING.md). It prefers the uploaded source archive
 and otherwise links to GitHub’s source archive for the exact release tag.
 An ordinary Git tag without a GitHub Release does not appear.
+The newest stable version appears first. Earlier stable releases are listed
+in a collapsible section when available.
 
 Release metadata is cached locally for five minutes. GitHub outages
 can show the last successful release for up to 24 hours. A GitHub 404

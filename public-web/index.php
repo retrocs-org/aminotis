@@ -4,8 +4,6 @@ require_once __DIR__ . '/releases.php';
 
 $catalog = aminotis_release_catalog();
 $release = $catalog['release'];
-$versionFile = dirname(__DIR__) . '/VERSION';
-$version = $release['version'] ?? (is_file($versionFile) ? trim(file_get_contents($versionFile)) : '');
 
 $examples = [
     'Shell' => 'AmiNotis:AmiNotisLog TAG MyBackup Nightly backup complete',
@@ -139,7 +137,7 @@ function html(string $text): string
     <section class="frame release-section" id="downloads" aria-labelledby="release-heading">
         <div class="release-heading">
             <div>
-                <h2 id="release-heading">AmiNotis<?= $version !== '' ? ' ' . html($version) : '' ?></h2>
+                <h2 id="release-heading">Download AmiNotis<?= $release !== null ? ' ' . html($release['version']) : '' ?></h2>
             </div>
             <?php if ($release !== null && $release['notes']): ?>
                 <a class="soft-link" href="<?= html($release['notes']) ?>">Release notes</a>
@@ -168,6 +166,22 @@ function html(string $text): string
                     </article>
                 <?php endforeach; ?>
             </div>
+            <?php if ($catalog['earlier']): ?>
+                <details class="older-releases">
+                    <summary>Earlier releases</summary>
+                    <?php foreach ($catalog['earlier'] as $earlier): ?>
+                        <div class="older-release">
+                            <strong>AmiNotis <?= html($earlier['version']) ?></strong>
+                            <span>
+                                <?php if ($earlier['files'][0]['url'] !== null): ?>
+                                    <a href="<?= html($earlier['files'][0]['url']) ?>">LhA</a> &middot;
+                                <?php endif; ?>
+                                <a href="<?= html($earlier['notes']) ?>">Release notes</a>
+                            </span>
+                        </div>
+                    <?php endforeach; ?>
+                </details>
+            <?php endif; ?>
         <?php endif; ?>
     </section>
     <section class="frame getting-started" id="start">
