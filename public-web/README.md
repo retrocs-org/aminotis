@@ -11,8 +11,8 @@ runtime and SDK assets using the names documented in
 [`RELEASING.md`](../RELEASING.md). It prefers the uploaded source archive
 and otherwise links to GitHub’s source archive for the exact release tag.
 An ordinary Git tag without a GitHub Release does not appear.
-The newest stable version appears first. The collapsible Earlier releases
-section is also visible for the first release.
+The newest stable version appears first. Earlier stable releases are listed
+in a collapsible section when available.
 
 Release metadata is cached locally for five minutes. GitHub outages
 can show the last successful release for up to 24 hours. A GitHub 404

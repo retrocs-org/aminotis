@@ -166,9 +166,9 @@ function html(string $text): string
                     </article>
                 <?php endforeach; ?>
             </div>
-            <details class="older-releases">
-                <summary>Earlier releases</summary>
-                <?php if ($catalog['earlier']): ?>
+            <?php if ($catalog['earlier']): ?>
+                <details class="older-releases">
+                    <summary>Earlier releases</summary>
                     <?php foreach ($catalog['earlier'] as $earlier): ?>
                         <div class="older-release">
                             <strong>AmiNotis <?= html($earlier['version']) ?></strong>
@@ -180,10 +180,8 @@ function html(string $text): string
                             </span>
                         </div>
                     <?php endforeach; ?>
-                <?php else: ?>
-                    <p>AmiNotis <?= html($release['version']) ?> is the first release.</p>
-                <?php endif; ?>
-            </details>
+                </details>
+            <?php endif; ?>
         <?php endif; ?>
     </section>
     <section class="frame getting-started" id="start">
