@@ -91,7 +91,7 @@ function html(string $text): string
                 <div class="flow-bank flow-sources">
                     <h3>Sources</h3>
                     <ul>
-                        <li><strong>AmiRocket</strong><small>Unread activity</small></li>
+                        <li><strong><a href="https://amirocket.retrocs.org/">AmiRocket</a></strong><small>Unread activity</small></li>
                         <li><strong>AmIRC</strong><small>Message hooks</small></li>
                         <li><strong>Apps and scripts</strong><small>Custom events</small></li>
                     </ul>
@@ -107,7 +107,7 @@ function html(string $text): string
                     <h3>Clients</h3>
                     <ul>
                         <li><strong>Dashboard</strong><small>Read and dismiss</small></li>
-                        <li><strong>NovaDock</strong><small>Planned plugin</small></li>
+                        <li><strong><a href="https://novadock.retrocs.org/">NovaDock</a></strong><small>Planned plugin</small></li>
                         <li><strong>Other clients</strong><small>Custom views and alerts</small></li>
                     </ul>
                 </div>
@@ -139,9 +139,12 @@ function html(string $text): string
             <div>
                 <h2 id="release-heading">Download AmiNotis<?= $release !== null ? ' ' . html($release['version']) : '' ?></h2>
             </div>
-            <?php if ($release !== null && $release['notes']): ?>
-                <a class="soft-link" href="<?= html($release['notes']) ?>">Release notes</a>
-            <?php endif; ?>
+            <div class="release-links">
+                <a class="soft-link" href="https://github.com/retrocs-org/aminotis">View on GitHub</a>
+                <?php if ($release !== null && $release['notes']): ?>
+                    <a class="soft-link" href="<?= html($release['notes']) ?>">Release notes</a>
+                <?php endif; ?>
+            </div>
         </div>
         <?php if ($release === null): ?>
             <p><?= $catalog['status'] === 'unreleased' ? 'AmiNotis hasn’t been released on GitHub yet.' : 'GitHub release information is temporarily unavailable.' ?></p>

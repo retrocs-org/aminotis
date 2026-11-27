@@ -58,6 +58,7 @@ pre { margin: 0; padding: 1rem; min-height: 7rem; white-space: pre-wrap; overflo
 .terminal .copy-status { color: #b8c9e5; margin: 0 1rem; min-height: 1.5rem; font-size: .875rem; }
 .release-section { padding-block: clamp(2rem, 6vw, 4rem); }
 .release-heading { display: flex; justify-content: space-between; align-items: baseline; gap: 1rem; flex-wrap: wrap; margin-bottom: 1rem; }
+.release-links { display: flex; flex-wrap: wrap; gap: .5rem 1rem; }
 .release-grid { border-top: 1px solid var(--edge); }
 .release-grid article { display: grid; grid-template-columns: 1fr 1.6fr auto auto; gap: .7rem 1.1rem; align-items: center; padding: 1rem 0; border-bottom: 1px solid var(--edge); }
 .release-grid article .button { background: none; color: var(--blue); padding: 0; text-decoration: underline; }
