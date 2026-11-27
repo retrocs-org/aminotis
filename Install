@@ -1,0 +1,72 @@
+; Adapted from the AmiHASS Workbench installer. See docs/AMIHASS-INSTALLER-LICENSE.txt.
+; AmiNotisInstall owns file staging, startup, service recovery, and upgrades.
+(set @app-name "AmiNotis")
+(set @language "english")
+(if (= @icon "") (set #src (expandpath "")) (set #src (pathonly (expandpath @icon))))
+(set #helper (tackon #src "AmiNotisInstall"))
+(set #dest (getenv "AmiNotis/InstallPath"))
+(if (= #dest "") (set #dest "SYS:AmiNotis"))
+(set #startup (= (getenv "AmiNotis/Boot") "1"))
+(set #installed (= (exists (tackon #dest "AmiNotisService") (noreq)) 1))
+(set #level @user-level)
+(welcome "AmiNotis 0.1 - Notifications for AmigaOS\nShared notification gateway and Workbench dashboard.")
+
+(if #installed
+ ((user 1)
+  (set #maintenance (askchoice
+    (prompt "AmiNotis is already installed.")
+    (help "Update preserves settings and history. Uninstall stops the service and removes the installed tools. Settings and history are kept.")
+    (choices "Update AmiNotis" "Uninstall AmiNotis") (default 0)))
+  (user #level)
+  (if (= #maintenance 1)
+   ((user 1)
+    (if (askbool (prompt "Uninstall AmiNotis and keep settings?") (help "Close AmiNotis tools before removing them.") (choices "Uninstall" "Cancel") (default 0))
+     ((set #result (run (cat "\"" #helper "\" DEST \"" #dest "\" UNINSTALL")))
+      (if (<> #result 0) (abort "Uninstall could not finish. Close AmiNotis tools and retry."))
+      (complete 100)
+      (message "AmiNotis removed. Settings and history were kept in ENVARC:AmiNotis."))
+     (message "AmiNotis remains installed."))
+    (exit (quiet))))))
+(if #installed
+ (working "Preparing an AmiNotis update...")
+ (working "Preparing an AmiNotis installation..."))
+(if (<> #level 0)
+ ((set #parent (askdir
+   (prompt "Choose a parent drawer for the gateway and Dashboard")
+   (help "The installer creates an AmiNotis drawer here. Preferences and its icon go in SYS:Prefs. Saved settings stay in ENVARC:AmiNotis.")
+   (default (pathonly #dest))))
+  (set #dest (tackon #parent "AmiNotis"))
+  (set #startup (askbool
+   (prompt "Start the gateway at system boot?")
+   (help "The Workbench startup shortcut can also be managed from AmiNotis Preferences.")
+   (choices "Yes" "No") (default #startup)))))
+(set #mode " NOBOOT")
+(if #startup (set #mode " BOOT"))
+(if (<> #level 0)
+ (if (askbool
+  (prompt "Review the installation changes?")
+  (help "Preview the application, Preferences, and Workbench startup changes before writing files.")
+  (choices "Preview" "Skip") (default 0))
+  (if (<> (run (cat "\"" #helper "\" DEST \"" #dest "\"" #mode " PREVIEW GUI")) 0)
+   (abort "Installation cancelled."))))
+(working "Installing AmiNotis...")
+(set #result (run (cat "\"" #helper "\" DEST \"" #dest "\"" #mode)))
+(if (> #result 5) (abort "AmiNotis could not complete the installation. Check the destination and retry."))
+(set #result-text "AmiNotis 0.1 installed.")
+(if #installed (set #result-text "AmiNotis 0.1 updated."))
+(if (= #result 5) (set #result-text "AmiNotis was copied. Check service status in Preferences."))
+(set #boot-result "Disabled")
+(if #startup (set #boot-result "Enabled - SYS:WBStartup"))
+(complete 100)
+; Show the same completion summary in every Installer mode.
+(user 1)
+(message #result-text
+ "\n\nGateway: " #dest
+ "\nPreferences: SYS:Prefs/AmiNotisPrefs"
+ "\nDashboard: SYS:Utilities/AmiNotisDashboard"
+ "\nBoot startup: " #boot-result
+ "\nHelp: HELP:AmiNotis.guide"
+ "\nSettings: ENVARC:AmiNotis/"
+ "\n\nOpen Preferences to manage the gateway. Open the Dashboard to read notifications and control quiet mode.")
+(run "Run >NIL: SYS:Prefs/AmiNotisPrefs")
+(exit (quiet))

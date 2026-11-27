@@ -1,0 +1,18 @@
+/* Private Msg and Highlite hook. AmIRC supplies its originating ADDRESS. */
+parse upper arg kind .
+if kind ~= 'PRIVATE' & kind ~= 'HIGHLIGHT' & kind ~= 'TEST' then exit 0
+host = address()
+if ~show('P', 'AMINOTIS') then exit 0
+if length(host) > 31 | length(host) < 5 then exit 0
+if translate(left(host,5)) ~= 'AMIRC' then exit 0
+if length(host) > 5 then do
+    if substr(host,6,1) ~= '.' | length(host) < 7 then exit 0
+    if verify(substr(host,7), '0123456789') ~= 0 then exit 0
+end
+if kind = 'PRIVATE' then title = 'Private message'
+else if kind = 'HIGHLIGHT' then title = 'Highlight'else title = 'AmIRC hook test'
+signal on error
+address AMINOTIS 'APP AmIRC SOURCE "'host'" TITLE "'title'"'
+exit 0
+error:
+exit 0

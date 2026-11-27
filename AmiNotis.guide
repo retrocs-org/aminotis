@@ -1,0 +1,103 @@
+@database AmiNotis.guide
+@$VER: AmiNotis Help 0.1
+@node Main "AmiNotis Help"
+@{b}AmiNotis 0.1 Help@{ub}
+
+@{" Getting started            " link Start}
+@{" Optional Workbench popup client " link Presenter}
+@{" Use low-memory mode       " link Memory}
+@{" Quiet mode and other clients " link Quiet}
+@{" Settings and storage      " link Storage}
+@{" Send from the Shell       " link Shell}
+
+AmiNotis is a notification gateway. Applications post events to it.
+The Dashboard and SDK clients can read the same shared inbox.
+@endnode
+
+@node Start "Getting started"
+Open SYS:Prefs/AmiNotisPrefs and select Start. Open the Dashboard
+from SYS:Utilities and choose Presentation > Send test
+notification. Choose View > Iconify Dashboard to leave it running
+as an icon. Double-click its Workbench icon to restore the window.
+
+Start at system boot creates a Workbench startup shortcut. Use Start
+or Stop in Preferences to control the gateway. Closing the
+Dashboard or Preferences leaves the gateway running.
+
+@{"Main help" link Main}
+@endnode
+
+@node Presenter "Optional Workbench popup client"
+The optional Workbench popup client shows popups and plays sounds
+even when the Dashboard is closed. To use it, choose Presentation >
+Start Workbench popup client in the Dashboard. You can also run
+AmiNotisPresenter from Shell after starting the gateway.
+
+Leave the popup client stopped if you prefer an inbox on its own or
+if another client already presents notifications. Source rules and
+quiet mode determine which events can interrupt you.
+
+The gateway still accepts and routes notifications. The Dashboard,
+SDK subscriptions, ARexx and saved history remain available.
+An independent client chooses how it shows notifications.
+
+@{"Quiet mode and other clients" link Quiet}   @{"Main help" link Main}
+@endnode
+
+@node Memory "Use low-memory mode"
+Use low-memory mode on a memory-constrained Amiga or when AmiNotis
+competes for memory with other applications.
+
+                         Standard      Low memory
+Inbox capacity             64              24
+Concurrent popups           3               1
+
+The smaller inbox uses less memory but holds fewer events. Unread,
+pinned or snoozed entries can make it fill sooner. The popup limit
+applies only when the built-in Workbench presenter is enabled.
+
+Restart the gateway after changing this setting. If the saved inbox
+has more than 24 live events at startup, AmiNotis restores it at
+standard inbox capacity to keep those entries. The lower popup limit
+still applies. Leave the option clear when memory is plentiful.
+
+@{"Main help" link Main}
+@endnode
+
+@node Quiet "Quiet mode and other clients"
+Use Quiet on the Dashboard for manual quiet mode. The Presentation
+menu offers a one-hour pause and scheduled quiet hours. The Inbox menu
+can pause presentation for an app or a particular source instance.
+
+Quiet mode affects the bundled Workbench popups and sounds. Events
+still reach the inbox and SDK subscribers. Third-party clients may
+honor the gateway's quiet status or use their own settings.
+
+@{"Workbench presenter" link Presenter}   @{"Main help" link Main}
+@endnode
+
+@node Storage "Settings and storage"
+Save notification history keeps the inbox across gateway restarts.
+A read or dismissal in one client is reflected in all connected
+clients. With history enabled, that state survives a gateway restart.
+When it is off, the gateway keeps a session-only inbox. Source mute
+deadlines are saved separately. Preferences shows storage status, a session log, and diagnostics.
+
+Settings and saved history live in ENVARC:AmiNotis. Updating from
+the Install icon keeps those files.
+
+@{"Main help" link Main}
+@endnode
+
+@node Shell "Send from the Shell"
+Use AmiNotisLog to post an event from a Shell or script:
+
+AmiNotis:AmiNotisLog TAG Backup Nightly backup finished
+AmiNotis:AmiNotisLog TAG Build LEVEL WARN FILE RAM:build.txt
+
+Use STDIN to read redirected input. One invocation posts one event
+with up to 512 bytes of text. Add REPORT to print its accepted ID.
+Use the same TAG, SOURCE and ID to update a previous event.
+
+@{"Main help" link Main}
+@endnode
