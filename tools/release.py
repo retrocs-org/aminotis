@@ -269,6 +269,29 @@ def validate_aminet_short(readme):
     if len(descriptions) != 1 or not 1 <= len(descriptions[0]) <= 40:
         raise ValueError("Aminet requires one Short: description of 1 to 40 characters")
 
+def validate_aminet_readme(readme, ver, uploader):
+    header, separator, body = readme.partition("\n\n")
+    if (not separator or not body.strip() or not readme.endswith("\n") or
+            any(len(line) > 78 for line in readme.split("\n")) or
+            re.search(r"[^\x20-\x7e\n]", readme)):
+        raise ValueError("Aminet readme needs plain ASCII, LF endings, and lines of at most 78 characters")
+    if not header.startswith("Short:"):
+        raise ValueError("Aminet readme must start with Short:")
+    validate_aminet_short(header)
+    fields = {}
+    for line in header.split("\n"):
+        key, colon, value = line.partition(":")
+        if not colon or not value.strip() or key in fields:
+            raise ValueError(f"Invalid or duplicate Aminet header: {key}")
+        fields[key] = value.strip()
+    if (not re.fullmatch(r"[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+", uploader, re.ASCII) or
+            fields.get("Uploader") != uploader):
+        raise ValueError("Aminet readme must identify the configured uploader email")
+    for field, expected in {"Type": "util/wb", "Architecture": "m68k-amigaos >= 3.0.0",
+                            "Version": ver, "Distribution": "Aminet"}.items():
+        if fields.get(field) != expected:
+            raise ValueError(f"Invalid AmiNotis Aminet {field} field")
+
 
 def prepare_aminet(output, ver, uploader):
     manifest = check(output, ver)
@@ -305,10 +328,8 @@ Source and developer SDK: {GITHUB}
 """
     changes = "\n".join(textwrap.fill(line, 76, subsequent_indent="  ") for line in changelog.splitlines())
     readme = description + changes + "\n"
-    validate_aminet_short(readme)
-    if any(len(line) > 78 for line in readme.splitlines()):
-        raise ValueError("Aminet README exceeds 78 columns")
-    (directory / "AmiNotis.readme").write_text(readme, encoding="ascii")
+    validate_aminet_readme(readme, ver, uploader)
+    (directory / "AmiNotis.readme").write_bytes(readme.encode("ascii"))
     atomic_json(release / "aminet-manifest.json", {
         "aminet": True, "uploader": uploader, "version": ver,
         "aminet_files": inventory(directory, (Path("AmiNotis.lha"), Path("AmiNotis.readme"))),
@@ -360,7 +381,8 @@ def publish(output, ver, destinations):
                 inventory(directory, (Path("AmiNotis.lha"), Path("AmiNotis.readme"))) != prepared["aminet_files"] or
                 digest(directory / "AmiNotis.lha") != manifest["artifacts"][manifest["archives"][0]]["sha256"]):
             raise ValueError("Aminet preparation differs from the verified build")
-        validate_aminet_short((directory / "AmiNotis.readme").read_text(encoding="ascii"))
+        validate_aminet_readme((directory / "AmiNotis.readme").read_bytes().decode("ascii"),
+                              ver, prepared["uploader"])
         publishers["aminet"] = Aminet(prepared, directory, release / "aminet-receipt.json", digest(path))
     for name, publisher in publishers.items():
         if name == "aminet":

@@ -50,6 +50,18 @@ Prepare Aminet's unversioned archive name and ASCII readme with the public
 uploader email, then review the pair under `dist/release/aminet`.
 Keep the `Short:` description to 40 characters or fewer, excluding the field
 label and padding. Preparation and publication both enforce this limit.
+Both also check the required metadata, version, ASCII text, LF endings and
+78-character line limit. The upload uses matching, unversioned names
+`AmiNotis.lha` and `AmiNotis.readme`.
+
+Before confirming publication, review the
+[Aminet upload instructions](https://wiki.aminet.net/Uploading_instructions)
+and [readme specification](https://wiki.aminet.net/The_Readme_file). Inspect
+the archive for distribution rights and any prohibited material, including
+bundled Workbench files. Disclose any demo, shareware, or other restrictions.
+Use a new version and describe the changes. The same Aminet path replaces
+the previous package automatically. Review `Replaces:` if retiring an older
+package with a different path or filename.
 
 ```sh
 LHA=/path/to/lha python3 tools/release.py prepare-aminet --uploader uploader@example.org
