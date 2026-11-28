@@ -48,6 +48,8 @@ website picks up the latest stable published release automatically.
 
 Prepare Aminet's unversioned archive name and ASCII readme with the public
 uploader email, then review the pair under `dist/release/aminet`.
+Keep the `Short:` description to 40 characters or fewer, excluding the field
+label and padding. Preparation and publication both enforce this limit.
 
 ```sh
 LHA=/path/to/lha python3 tools/release.py prepare-aminet --uploader uploader@example.org

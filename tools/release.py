@@ -264,6 +264,12 @@ def prepare(output, ver):
     })
 
 
+def validate_aminet_short(readme):
+    descriptions = [line[6:].strip() for line in readme.splitlines() if line.startswith("Short:")]
+    if len(descriptions) != 1 or not 1 <= len(descriptions[0]) <= 40:
+        raise ValueError("Aminet requires one Short: description of 1 to 40 characters")
+
+
 def prepare_aminet(output, ver, uploader):
     manifest = check(output, ver)
     if not uploader or not re.fullmatch(r"[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+", uploader, re.ASCII):
@@ -279,7 +285,7 @@ def prepare_aminet(output, ver, uploader):
     changelog = re.sub(r"^#{1,3} +", "", changelog, flags=re.M).replace("`", "")
     changelog = changelog.translate(str.maketrans({"—": "-", "–": "-", "’": "'", "“": '"', "”": '"'}))
     changelog = unicodedata.normalize("NFKD", changelog).encode("ascii", "ignore").decode()
-    description = f"""Short:        Shared notification service for Classic AmigaOS
+    description = f"""Short:        Notification service for AmigaOS
 Author:       Tommy Frossman
 Uploader:     {uploader}
 Type:         util/wb
@@ -299,6 +305,7 @@ Source and developer SDK: {GITHUB}
 """
     changes = "\n".join(textwrap.fill(line, 76, subsequent_indent="  ") for line in changelog.splitlines())
     readme = description + changes + "\n"
+    validate_aminet_short(readme)
     if any(len(line) > 78 for line in readme.splitlines()):
         raise ValueError("Aminet README exceeds 78 columns")
     (directory / "AmiNotis.readme").write_text(readme, encoding="ascii")
@@ -353,6 +360,7 @@ def publish(output, ver, destinations):
                 inventory(directory, (Path("AmiNotis.lha"), Path("AmiNotis.readme"))) != prepared["aminet_files"] or
                 digest(directory / "AmiNotis.lha") != manifest["artifacts"][manifest["archives"][0]]["sha256"]):
             raise ValueError("Aminet preparation differs from the verified build")
+        validate_aminet_short((directory / "AmiNotis.readme").read_text(encoding="ascii"))
         publishers["aminet"] = Aminet(prepared, directory, release / "aminet-receipt.json", digest(path))
     for name, publisher in publishers.items():
         if name == "aminet":
