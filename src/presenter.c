@@ -1,6 +1,7 @@
 #include <stdio.h>
 #include <exec/io.h>
 #include <exec/memory.h>
+#include <dos/dosextens.h>
 #include <stddef.h>
 #include <string.h>
 #include <proto/exec.h>
@@ -25,6 +26,9 @@ struct Popup {
     struct ANEvent event;
     ULONG epoch, fraction;
     unsigned ticks;
+    ULONG notifications;
+    ULONG recent[8];
+    unsigned recent_next;
 };
 static struct Popup popups[POPUPS];
 static unsigned popup_limit = POPUPS;
@@ -45,13 +49,35 @@ static void paint(struct RastPort *port, unsigned x, unsigned y, unsigned width,
     Text(port, (STRPTR)text, length);
 }
 
+static unsigned button_top(const struct Window *window)
+{
+    return window->Height - window->RPort->Font->tf_YSize - 12;
+}
+
+static void toast_button(struct Window *window, unsigned column, const char *label)
+{
+    struct RastPort *port = window->RPort;
+    unsigned left = window->Width * column / 3 + 6;
+    unsigned right = window->Width * (column + 1) / 3 - 7;
+    unsigned top = button_top(window), bottom = window->Height - 5;
+    unsigned text_width = TextLength(port, (STRPTR)label, strlen(label));
+    SetAPen(port, 1);
+    Move(port, left, bottom);
+    Draw(port, left, top);
+    Draw(port, right, top);
+    Draw(port, right, bottom);
+    Draw(port, left, bottom);
+    paint(port, left + (text_width < right - left ? (right - left - text_width) / 2 : 2),
+          top + port->Font->tf_Baseline + 3, right - left - 3, label);
+}
+
 static void draw_popup(struct Popup *popup)
 {
     struct Window *window = popup->window;
     struct RastPort *port = window->RPort;
     const struct ANEvent *event = &popup->event;
     const char *app = event->name[0] ? event->name : event->app;
-    char caption[96], text[sizeof(event->body)];
+    char caption[96], text[sizeof(event->body)], summary[64];
     char *newline;
     unsigned y, width = window->Width, height = window->Height;
 
@@ -69,8 +95,14 @@ static void draw_popup(struct Popup *popup)
     SetAPen(port, 1);
     y = port->Font->tf_Baseline + 5;
     paint(port, 9, y, width - 18, caption);
-    paint(port, 9, y + port->Font->tf_YSize + 1, width - 18, event->title);
+    sprintf(summary, "%lu new notifications", popup->notifications);
+    paint(port, 9, y + port->Font->tf_YSize + 1, width - 18,
+          popup->notifications > 1 ? summary : event->title);
     paint(port, 9, y + (port->Font->tf_YSize + 1) * 2, width - 18, text);
+    toast_button(window, 0, "Open");
+    if (event->action[0] || event->item[0])
+        toast_button(window, 1, "Actions");
+    toast_button(window, 2, "Dismiss");
 }
 
 static int present(const struct ANEvent *event, const struct ANStatus *status)
@@ -84,12 +116,34 @@ static int present(const struct ANEvent *event, const struct ANStatus *status)
         DisplayBeep(NULL);
     if (!(event->presentation & AN_PRESENT_POPUP))
         return 1;
+    for (i = 0; i < popup_limit; ++i) {
+        popup = &popups[i];
+        if (popup->window && popup->epoch == status->epoch &&
+            popup->fraction == status->epoch_fraction &&
+            !strcmp(popup->event.app, event->app) && !strcmp(popup->event.source, event->source) &&
+            ((popup->event.presentation ^ event->presentation) & AN_PRESENT_QUIET_OVERRIDE) == 0) {
+            unsigned j;
+            for (j = 0; j < sizeof(popup->recent) / sizeof(popup->recent[0]); ++j)
+                if (event->id && popup->recent[j] == event->id)
+                    break;
+            if (j == sizeof(popup->recent) / sizeof(popup->recent[0])) {
+                popup->recent[popup->recent_next] = event->id;
+                popup->recent_next = (popup->recent_next + 1) % (sizeof(popup->recent) / sizeof(popup->recent[0]));
+                if (popup->notifications < ~0UL)
+                    ++popup->notifications;
+            }
+            popup->event = *event;
+            popup->ticks = 200;
+            draw_popup(popup);
+            return 1;
+        }
+    }
     screen = LockPubScreen(NULL);
     if (!screen)
         return 0;
-    height = screen->RastPort.Font->tf_YSize * 3 + 16;
+    height = screen->RastPort.Font->tf_YSize * 4 + 24;
     top = (ULONG)screen->BarHeight + 5;
-    if ((ULONG)screen->Height <= top || (ULONG)screen->Width < 24) {
+    if ((ULONG)screen->Height <= top || (ULONG)screen->Width < 96) {
         UnlockPubScreen(NULL, screen);
         return 0;
     }
@@ -105,6 +159,14 @@ static int present(const struct ANEvent *event, const struct ANStatus *status)
             slot = i;
     popup = &popups[slot];
     width = screen_width(screen, event->title) + 20;
+    top = screen_width(screen, "Dismiss");
+    if (screen_width(screen, "Actions") > top)
+        top = screen_width(screen, "Actions");
+    if (screen_width(screen, "Open") > top)
+        top = screen_width(screen, "Open");
+    if (width < 3 * (top + 18))
+        width = 3 * (top + 18);
+    top = (ULONG)screen->BarHeight + 5;
     if (width < 230)
         width = 230;
     if (width > (ULONG)screen->Width - 12)
@@ -123,6 +185,10 @@ static int present(const struct ANEvent *event, const struct ANStatus *status)
         popup->event = *event;
         popup->epoch = status->epoch;
         popup->fraction = status->epoch_fraction;
+        popup->notifications = 1;
+        memset(popup->recent, 0, sizeof(popup->recent));
+        popup->recent[0] = event->id;
+        popup->recent_next = 1;
         SetFont(popup->window->RPort, screen->RastPort.Font);
         draw_popup(popup);
         popup->ticks = 200;
@@ -193,20 +259,46 @@ static void check_popup(struct Popup *popup, int quiet, int tick)
     struct IntuiMessage *message;
     ULONG kind;
     UWORD code;
+    WORD x, y;
     if (!popup->window)
         return;
     while ((message = (struct IntuiMessage *)GetMsg(popup->window->UserPort)) != NULL) {
         kind = message->Class;
         code = message->Code;
+        x = message->MouseX;
+        y = message->MouseY;
         ReplyMsg(&message->ExecMessage);
         if (kind == IDCMP_REFRESHWINDOW) {
             BeginRefresh(popup->window);
             draw_popup(popup);
             EndRefresh(popup->window, TRUE);
         } else if (!quiet && kind == IDCMP_MOUSEBUTTONS && code == SELECTDOWN &&
-                   (popup->event.action[0] || popup->event.item[0])) {
-            popup_action(popup);
-            popup->ticks = 0;
+                   y >= (WORD)button_top(popup->window) && y <= popup->window->Height - 5 &&
+                   x >= 0 && x < popup->window->Width) {
+            unsigned column = 3 * (x + 1) / popup->window->Width;
+            if (column > 2)
+                column = 2;
+            if ((unsigned)x < popup->window->Width * column / 3 + 6 ||
+                (unsigned)x > popup->window->Width * (column + 1) / 3 - 7)
+                continue;
+            if (column == 0) {
+                char command[128];
+                BPTR installed = Lock("SYS:Utilities/AmiNotisDashboard", ACCESS_READ);
+                if (installed)
+                    UnLock(installed);
+                sprintf(command, "%s TOAST %lu %lu %lu",
+                        installed ? "SYS:Utilities/AmiNotisDashboard" : "AmiNotis:AmiNotisDashboard",
+                        popup->event.id, popup->epoch, popup->fraction);
+                an_launch(command);
+                popup->ticks = 0;
+            } else if (column == 2) {
+                popup->ticks = 0;
+            } else if (popup->event.action[0] || popup->event.item[0]) {
+                popup_action(popup);
+                popup->ticks = 0;
+            }
+            if (!popup->ticks)
+                break;
         }
     }
     if (tick)
@@ -435,7 +527,7 @@ static int drain(void)
 }
 #endif
 
-int main(void)
+int main(int argc, char **argv)
 {
     struct ANRequest request;
     struct ANStatus seen = {0};
@@ -445,20 +537,32 @@ int main(void)
     unsigned lost = 0;
     int armed = 0, tick, result, retry = 0, idle_wake;
 #ifdef AN_HISTORY_WRITER
-    int dirty = 0, mutes_dirty = 0;
+    int dirty = 0, mutes_dirty = 0, save_failed = 0;
 #endif
 #ifndef AN_HISTORY_WRITER
     unsigned i;
     int visible = 0, manual_quiet = 0;
 #endif
 
-#ifndef AN_HISTORY_WRITER
+#ifdef AN_HISTORY_WRITER
+    (void)argc;
+    (void)argv;
+    /* Report disk errors to the gateway without blocking on DOS requesters. */
+    ((struct Process *)FindTask(NULL))->pr_WindowPtr = (APTR)-1;
+#else
     if (an_option(AN_LOW_OPT))
         popup_limit = 1;
 #endif
     guard = claim();
     if (!guard)
         return RETURN_WARN;
+#ifndef AN_HISTORY_WRITER
+    if (argc == 2 && !strcmp(argv[1], "MANAGED") && !an_option(AN_TOAST_OPT)) {
+        RemPort(guard);
+        DeleteMsgPort(guard);
+        return RETURN_OK;
+    }
+#endif
     if (!an_clock_open(&timer)) {
         RemPort(guard);
         DeleteMsgPort(guard);
@@ -473,8 +577,14 @@ int main(void)
             request.value = interest;
             result = an_submit(&subscriber, &request);
             if (result != AN_OK) {
-                if (result == AN_UNAVAILABLE && ++lost >= 4)
-                    break;
+                if (result == AN_UNAVAILABLE && ++lost >= 4) {
+#ifndef AN_HISTORY_WRITER
+                    if (an_option(AN_TOAST_OPT))
+                        lost = 0;
+                    else
+#endif
+                        break;
+                }
                 retry = 1;
             }
         }
@@ -482,7 +592,7 @@ int main(void)
         if (!armed) {
 #ifdef AN_HISTORY_WRITER
             if (retry || dirty || mutes_dirty) {
-                an_clock_arm(&timer, retry || mutes_dirty ? 1 : 10, 0);
+                an_clock_arm(&timer, retry || mutes_dirty ? 1 : save_failed ? 3 : 10, 0);
                 armed = 1;
             }
 #else
@@ -521,8 +631,13 @@ int main(void)
         }
         changes = 0;
         if (an_receive(&subscriber, &wake)) {
-            if (wake.result == AN_UNAVAILABLE)
+            if (wake.result == AN_UNAVAILABLE) {
                 memset(&seen, 0, sizeof(seen));
+#ifndef AN_HISTORY_WRITER
+                for (i = 0; i < POPUPS; ++i)
+                    check_popup(&popups[i], 1, 0);
+#endif
+            }
             if (wake.result != AN_OK) {
                 retry = 1;
             } else {
@@ -546,6 +661,7 @@ int main(void)
                 if (seen.storage)
                     persist();
                 dirty = 0;
+                save_failed = 0;
             } else {
                 dirty = 1;
             }
@@ -558,7 +674,8 @@ int main(void)
             mutes_dirty = !save_mutes();
         if (tick && dirty) {
             persist();
-            dirty = reply.result != AN_OK || reply.status.storage == 2;
+            save_failed = reply.result != AN_OK || reply.status.storage == 2;
+            dirty = save_failed;
         }
 #else
         if ((changes & interest) && !drain()) {

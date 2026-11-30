@@ -16,6 +16,7 @@
 #include <proto/graphics.h>
 #include <proto/exec.h>
 #include <proto/dos.h>
+#include <proto/timer.h>
 #include "aminotis.h"
 #include "native.h"
 #include "settings.h"
@@ -26,7 +27,7 @@ enum {
     G_DISMISS, G_CLEAR, G_SHOW, G_MORE, G_PREFS, G_START, G_STOP, G_TEST, G_HOUR, G_BOOT, G_SAVE, G_APPLY, G_CLOSE, G_LOG, G_STATS, G_RULES, G_SEARCH,
     G_SEVERITY, G_GROUP, G_SNOOZE, G_MUTE, G_UNMUTE, G_DIAG, G_EXPAND, G_SNOOZED, G_UNSNOOZE, G_COPY_STATUS, G_LOW, G_ABOUT, G_MUTED, G_FOCUS_SEARCH, G_BULK_TOGGLE, G_BULK_READ, G_BULK_DISMISS, G_BULK_SNOOZE,
     G_UNDO, G_POLICY, G_ERASE_HISTORY, G_ADAPTERS, G_SIMULATE, G_PIN, G_PINNED,
-    G_EXPORT, G_IMPORT, G_LEAVE_DIGEST, G_MUTE_SHORT, G_MUTE_TOMORROW, G_COMPLETED, G_COMPLETED_AGE, G_PRESENTER, G_HELP, G_ICONIFY
+    G_EXPORT, G_IMPORT, G_LEAVE_DIGEST, G_MUTE_SHORT, G_MUTE_TOMORROW, G_COMPLETED, G_COMPLETED_AGE, G_TOASTS, G_HELP, G_ICONIFY, G_DASHBOARD_RULE, G_DASHBOARD_RULES, G_EXPIRING
 };
 enum { VIEW_LIST = 1, VIEW_WATCH, VIEW_COMMAND, VIEW_SOURCES, VIEW_DIAG, VIEW_ACTION, VIEW_MUTE };
 
@@ -36,6 +37,8 @@ struct Dashboard {
     struct ANStatus snapshot, incoming, seen, source_snapshot;
     struct ANEvent *entries, *staging;
     struct ANSource sources[AN_MAX_SOURCES];
+    struct ANRule rules[AN_RULES];
+    ULONG rule_count;
     struct Node nodes[AN_MAX_HISTORY];
     ULONG visible[AN_MAX_HISTORY], rows, expanded, bulk[AN_MAX_BATCH], bulk_count, digest_start, digest_end;
     char labels[AN_MAX_HISTORY][112];
@@ -54,9 +57,16 @@ struct Dashboard {
     unsigned detail_offset, detail_next;
     int request, unread, preferences, source, boot, save, reload_sources;
     ULONG deferred_refresh;
-    int completed, iconify, close_requested, shown_running;
+    int completed, iconify, close_requested, shown_running, measure_redraw;
     char notice[80], app[32], instance[32], query[81];
     int severity, grouped, snoozed, low, manual_quiet, batch_pending, pinned;
+    int expiring, toasts;
+    ULONG open_id, open_epoch, open_fraction, toast_visible_id;
+};
+
+struct ToastSelection {
+    struct Message message;
+    ULONG id, epoch, fraction;
 };
 
 static struct Dashboard dash;
@@ -100,7 +110,7 @@ static void print_line(unsigned row, const char *s)
 {
     struct RastPort *port = dash.window->RPort;
     unsigned length = strlen(s);
-    unsigned width = dash.preferences && (row == 3 || (row >= dash.step * 2 && row < dash.step * 5)) ?
+    unsigned width = dash.preferences && (row == 3 || row == dash.step * 7 + 2 || (row >= dash.step * 2 && row < dash.step * 5)) ?
                      dash.width / 2 : dash.width;
     if (length > dash.chars)
         length = dash.chars;
@@ -180,6 +190,7 @@ static void draw(void)
         print_line(dash.step * 4 + 2, dash.seen.storage == 2 ? "History write failed" :
                 dash.seen.storage >= 3 ? "Saved history restored" :
                 dash.seen.storage == 1 ? "History writer running" : "Session-only history");
+        print_line(dash.step * 7 + 2, an_presenter_running() ? "Toast daemon running" : "Toast daemon stopped");
         print_line(dash.step * 8 + 2, dash.notice);
         return;
     }
@@ -199,10 +210,13 @@ static void draw(void)
         sprintf(line, "%s   %s", source->name[0] ? source->name : source->app,
                 source->health == AN_SOURCE_STALE ? "Stale" :
                 source->health == AN_OFFLINE ? "Offline" : "App unread unavailable");
+    if (dash.expiring)
+        strcat(line, "   Expiring");
     print_line(dash.step * 3 + 1, line);
     print_line(dash.step * 4, dash.severity == 0 ? "  Time  Application  L Title" :
         dash.severity == 1 ? "  Time  Application  Info" :
-        dash.severity == 2 ? "  Time  Application  Warning" : "  Time  Application  Error");
+        dash.severity == 2 ? "  Time  Application  Warning" :
+        dash.severity == 3 ? "  Time  Application  Error" : "  Time  Application  Warning and error");
 
     if (event)
         sprintf(line, "%s%s", event->unread ? "* " : "", event->title);
@@ -252,6 +266,14 @@ static void draw(void)
         strcpy(line, popup_reason(recorded));
     else
         line[0] = 0;
+    if (event && event->expires) {
+        ULONG now = an_wall_seconds();
+        ULONG remaining = event->expires > now ? event->expires - now : 0;
+        strcpy(detail, line);
+        sprintf(line, "Expires in %lud %02luh %02lum %02lus%s%s",
+                remaining / 86400, remaining / 3600 % 24,
+                remaining / 60 % 60, remaining % 60, detail[0] ? "   " : "", detail);
+    }
     print_line(dash.pane_y + 4 * dash.line, line);
 }
 
@@ -270,35 +292,64 @@ static int bulk_index(ULONG id)
     return -1;
 }
 
+static int visible_severity(const struct ANEvent *event)
+{
+    ULONG i, mode = 0;
+    for (i = 0; i < dash.rule_count; ++i) {
+        const struct ANRule *rule = &dash.rules[i];
+        if (strcmp(rule->app, event->app))
+            continue;
+        if (!strcmp(rule->source, "*"))
+            mode = rule->flags;
+        else if (!strcmp(rule->source, event->source)) {
+            mode = rule->flags;
+            break;
+        }
+    }
+    if (mode == 2 || (mode == 1 && event->severity < AN_WARNING))
+        return 0;
+    return dash.severity != 4 || event->severity >= AN_WARNING;
+}
+
 static void fill_list(ULONG top)
 {
     const struct ANEvent *event;
     ULONG i, j, n, chosen = 65535;
     const struct ANEvent *expanded = NULL;
     ULONG seconds;
+    UBYTE shown[AN_MAX_HISTORY];
+    struct timeval before, after;
+    int measure = dash.clock.io && dash.measure_redraw;
     if (!dash.listview)
         return;
+    if (measure)
+        GetSysTime(&before);
     GT_SetGadgetAttrs(dash.listview, dash.window, NULL, GTLV_Labels, ~0UL, TAG_DONE);
     dash.list.lh_Head = (struct Node *)&dash.list.lh_Tail;
     dash.list.lh_Tail = NULL;
     dash.list.lh_TailPred = (struct Node *)&dash.list.lh_Head;
     dash.rows = 0;
-    for (i = 0; i < dash.count; ++i)
-        if (dash.entries[i].id == dash.expanded)
+    for (i = 0; i < dash.count; ++i) {
+        shown[i] = (dash.toast_visible_id && dash.entries[i].id == dash.toast_visible_id) ||
+                   ((!dash.expiring || dash.entries[i].expires) && visible_severity(&dash.entries[i]));
+        if (dash.entries[i].id == dash.expanded && shown[i])
             expanded = &dash.entries[i];
+    }
     for (i = 0; i < dash.count; ++i) {
         event = &dash.entries[i];
+        if (!shown[i])
+            continue;
         n = AN_GROUP_COUNT(dash.snoozed ? event->attention : event->presentation);
         if (!n)
             n = 1;
         if (dash.grouped && event->group[0] && !(expanded && same_group(event, expanded))) {
             for (j = 0; j < i; ++j)
-                if (same_group(event, &dash.entries[j]))
+                if (shown[j] && same_group(event, &dash.entries[j]))
                     break;
             if (j < i)
                 continue;
             for (j = i + 1; j < dash.count; ++j)
-                if (same_group(event, &dash.entries[j])) {
+                if (shown[j] && same_group(event, &dash.entries[j])) {
                     ULONG grouped = AN_GROUP_COUNT(dash.snoozed ? dash.entries[j].attention : dash.entries[j].presentation);
                     n += grouped ? grouped : 1;
                 }
@@ -326,8 +377,21 @@ static void fill_list(ULONG top)
     }
     if (top >= dash.rows)
         top = dash.rows ? dash.rows - 1 : 0;
+    if (chosen != 65535 && dash.open_id)
+        top = chosen;
     GT_SetGadgetAttrs(dash.listview, dash.window, NULL, GTLV_Labels, (ULONG)&dash.list,
                       GTLV_Selected, chosen, GTLV_Top, top, TAG_DONE);
+    if (measure && dash.rows) {
+        BPTR log;
+        LONG elapsed;
+        GetSysTime(&after);
+        elapsed = (after.tv_secs - before.tv_secs) * 1000000UL + after.tv_micro - before.tv_micro;
+        log = Open("RAM:AmiNotis-redraw.log", MODE_NEWFILE);
+        if (log) {
+            FPrintf(log, (CONST_STRPTR)"rows=%lu redraw-us=%ld\n", dash.rows, elapsed);
+            Close(log);
+        }
+    }
 }
 
 static int send(struct ANRequest *request, int type)
@@ -395,7 +459,7 @@ static void list_page(void)
     }
     if (dash.seen.capabilities & AN_CAP_INBOX_TOOLS) {
         strcpy(request.event.title, dash.query);
-        if (dash.severity) {
+        if (dash.severity && dash.severity < 4) {
             request.flags |= AN_SEVERITY_FILTER;
             request.event.severity = dash.severity - 1;
         }
@@ -464,6 +528,12 @@ static void reply(void)
             memset(&dash.seen, 0, sizeof(dash.seen));
         }
     } else if (type == VIEW_LIST) {
+        if (m->count > AN_PAGE || m->count > AN_MAX_HISTORY - dash.staged ||
+            (m->more && !m->count)) {
+            memset(&dash.seen, 0, sizeof(dash.seen));
+            watch();
+            return;
+        }
         dash.incoming = m->status;
         memcpy(&dash.staging[dash.staged], m->page.events,
                m->count * sizeof(m->page.events[0]));
@@ -473,6 +543,7 @@ static void reply(void)
         } else {
             if (dash.shown_epoch != m->status.epoch || dash.shown_fraction != m->status.epoch_fraction) {
                 dash.selected_id = 0;
+                dash.toast_visible_id = 0;
                 dash.bulk_count = 0;
             } else if (dash.listview) {
                 GT_GetGadgetAttrs(dash.listview, dash.window, NULL, GTLV_Top, &top, TAG_DONE);
@@ -484,7 +555,14 @@ static void reply(void)
             dash.snapshot = m->status;
             dash.count = dash.staged;
             memcpy(dash.entries, dash.staging, dash.count * sizeof(dash.entries[0]));
+            if (dash.open_id) {
+                if (dash.open_epoch == m->status.epoch && dash.open_fraction == m->status.epoch_fraction) {
+                    dash.toast_visible_id = dash.selected_id = dash.open_id;
+                    top_id = 0;
+                }
+            }
             fill_list(top);
+            dash.open_id = 0;
             for (i = 0; top_id && i < dash.rows; ++i) {
                 if (dash.entries[dash.visible[i]].id == top_id) {
                     GT_SetGadgetAttrs(dash.listview, dash.window, NULL, GTLV_Top, i, TAG_DONE);
@@ -497,6 +575,12 @@ static void reply(void)
                 watch();
         }
     } else if (type == VIEW_SOURCES) {
+        if (m->count > AN_PAGE || m->count > AN_MAX_SOURCES - dash.source_offset ||
+            (m->more && !m->count)) {
+            memset(&dash.seen, 0, sizeof(dash.seen));
+            watch();
+            return;
+        }
         dash.source_snapshot = m->status;
         memcpy(&dash.sources[dash.source_offset], m->page.sources,
                m->count * sizeof(m->page.sources[0]));
@@ -569,7 +653,7 @@ static void reply(void)
 static int pick(const char *title, const char *accept, char labels[][96], unsigned count)
 {
     struct TagItem tags[] = {{GTLV_Labels, 0}, {GTLV_ShowSelected, 0}, {TAG_DONE, 0}};
-    struct Node rows[AN_MAX_SOURCES + 1];
+    struct Node rows[AN_RULES > AN_MAX_SOURCES + 1 ? AN_RULES : AN_MAX_SOURCES + 1];
     struct List list;
     struct Gadget *context = NULL, *tail;
     struct NewGadget g;
@@ -581,6 +665,8 @@ static int pick(const char *title, const char *accept, char labels[][96], unsign
     unsigned height = dash.height > 200 ? 200 : dash.height - 8;
     int selected = 0, result = -1, done = 0;
 
+    if (!count || count > sizeof(rows) / sizeof(rows[0]))
+        return -1;
     list.lh_Head = (struct Node *)&list.lh_Tail;
     list.lh_Tail = NULL;
     list.lh_TailPred = (struct Node *)&list.lh_Head;
@@ -840,6 +926,58 @@ static void action(unsigned id)
     char labels[AN_CHOICES][96];
     int selected, count, i;
     dash.notice[0] = 0;
+    dash.toast_visible_id = 0;
+    if (id == G_EXPIRING) {
+        dash.expiring = !dash.expiring;
+        dash.bulk_count = 0;
+        fill_list(0);
+        return;
+    }
+    if (id == G_DASHBOARD_RULE || id == G_DASHBOARD_RULES) {
+        const char *app = event ? event->app : dash.app;
+        const char *instance = event ? event->source : dash.instance;
+        int saved;
+        if (id == G_DASHBOARD_RULES) {
+            char rules[AN_RULES][96];
+            if (!dash.rule_count) {
+                strcpy(dash.notice, "No Dashboard source rules saved");
+                return;
+            }
+            for (i = 0; (ULONG)i < dash.rule_count; ++i) {
+                const struct ANRule *rule = &dash.rules[i];
+                sprintf(rules[i], "%s / %s: %s", rule->app,
+                        rule->source[0] ? rule->source : "default",
+                        rule->flags == 2 ? "Mute" : rule->flags == 1 ? "Warnings and errors" : "All");
+            }
+            selected = pick("Saved Dashboard source rules", "Edit", rules, dash.rule_count);
+            if (selected < 0)
+                return;
+            app = dash.rules[selected].app;
+            instance = dash.rules[selected].source;
+        }
+        if (!app[0]) {
+            strcpy(dash.notice, "Select a notification or choose its source first");
+            return;
+        }
+        strcpy(labels[0], "All notifications");
+        strcpy(labels[1], "Warnings and errors");
+        strcpy(labels[2], "Mute in Dashboard");
+        strcpy(labels[3], "Remove saved rule");
+        selected = pick("Dashboard source visibility", "Apply", labels, id == G_DASHBOARD_RULES ? 4 : 3);
+        if (selected >= 0) {
+            saved = selected == 3 ? an_remove_dashboard_rule(app, instance) :
+                                   an_save_dashboard_rule(app, instance, selected);
+            if (saved) {
+                dash.rule_count = an_load_dashboard_rules(dash.rules);
+                dash.bulk_count = 0;
+                fill_list(0);
+                strcpy(dash.notice, selected == 3 ? "Dashboard source rule removed" : "Dashboard source rule saved");
+            } else {
+                strcpy(dash.notice, "Could not save Dashboard source rule");
+            }
+        }
+        return;
+    }
     if (id == G_COMPLETED_AGE) {
         static const char *const minutes[] = {"0", "15", "60", "1440"};
         strcpy(labels[0], "Off");
@@ -965,10 +1103,11 @@ static void action(unsigned id)
     }
     if (id == G_APPLY) {
         int old_boot = an_option(AN_BOOT_OPT), old_low = an_option(AN_LOW_OPT);
-        int old_save = an_option(AN_HISTORY_OPT);
+        int old_save = an_option(AN_HISTORY_OPT), old_toasts = an_option(AN_TOAST_OPT);
         if ((old_boot != dash.boot && !an_set_boot(dash.boot)) ||
             (old_low != dash.low && !an_set_option(AN_LOW_OPT, dash.low)) ||
-            (old_save != dash.save && !an_set_option(AN_HISTORY_OPT, dash.save))) {
+            (old_save != dash.save && !an_set_option(AN_HISTORY_OPT, dash.save)) ||
+            (old_toasts != dash.toasts && !an_set_option(AN_TOAST_OPT, dash.toasts))) {
             strcpy(dash.notice, "Could not save all preferences");
             return;
         }
@@ -979,12 +1118,17 @@ static void action(unsigned id)
         }
         strcpy(dash.notice, old_low != dash.low && dash.seen.revision ?
                "Saved. Stop and start to apply the memory mode." : "Preferences saved");
+        if (!dash.toasts)
+            an_stop_presenter();
+        else if (!an_presenter_running() && !an_launch("AmiNotis:AmiNotisPresenter MANAGED"))
+            strcpy(dash.notice, "Saved, but could not start the toast daemon");
         return;
     }
-    if (id == G_BOOT || id == G_LOW || id == G_SAVE) {
+    if (id == G_BOOT || id == G_LOW || id == G_SAVE || id == G_TOASTS) {
         if (id == G_BOOT) dash.boot = !dash.boot;
         if (id == G_LOW) dash.low = !dash.low;
         if (id == G_SAVE) dash.save = !dash.save;
+        if (id == G_TOASTS) dash.toasts = !dash.toasts;
         return;
     }
     if (id == G_RULES) {
@@ -1019,13 +1163,8 @@ static void action(unsigned id)
         dash.iconify = 1;
         return;
     }
-    if (id == G_PRESENTER) {
-        if (!dash.seen.revision)
-            strcpy(dash.notice, "Start the gateway before opening the popup client");
-        else if (!an_launch("AmiNotis:AmiNotisPresenter"))
-            strcpy(dash.notice, "Could not start the Workbench popup client");
-        else
-            strcpy(dash.notice, "Workbench popup client requested");
+    if (id == G_TEST && !an_presenter_running()) {
+        strcpy(dash.notice, "Enable Workbench toasts in Preferences first");
         return;
     }
     an_close(&dash.client);
@@ -1059,7 +1198,7 @@ static void action(unsigned id)
             }
         }
         else if (id == G_SEVERITY)
-            dash.severity = (dash.severity + 1) % 4;
+            dash.severity = (dash.severity + 1) % 5;
         else
             strcpy(dash.query, (const char *)((struct StringInfo *)dash.search->SpecialInfo)->Buffer);
         refresh();
@@ -1189,6 +1328,7 @@ static int open_ui(void)
         {NM_ITEM, (CONST_STRPTR)"Focus search", (CONST_STRPTR)"F", 0, 0, (APTR)G_FOCUS_SEARCH},
         {NM_ITEM, (CONST_STRPTR)"Choose source", (CONST_STRPTR)"G", 0, 0, (APTR)G_SOURCE},
         {NM_ITEM, (CONST_STRPTR)"Cycle severity", NULL, 0, 0, (APTR)G_SEVERITY},
+        {NM_ITEM, (CONST_STRPTR)"Show / hide expiring notifications", NULL, 0, 0, (APTR)G_EXPIRING},
         {NM_ITEM, (CONST_STRPTR)"Toggle grouping", NULL, 0, 0, (APTR)G_GROUP},
         {NM_ITEM, (CONST_STRPTR)"Expand / collapse group", NULL, 0, 0, (APTR)G_EXPAND},
         {NM_ITEM, (CONST_STRPTR)"Show / hide Completed jobs", NULL, 0, 0, (APTR)G_COMPLETED},
@@ -1207,6 +1347,8 @@ static int open_ui(void)
         {NM_ITEM, (CONST_STRPTR)"Muted sources...", NULL, 0, 0, (APTR)G_MUTED},
         {NM_ITEM, (CONST_STRPTR)"Source diagnostics", NULL, 0, 0, (APTR)G_DIAG},
         {NM_ITEM, (CONST_STRPTR)"Source settings", NULL, 0, 0, (APTR)G_RULES},
+        {NM_ITEM, (CONST_STRPTR)"Dashboard source visibility...", NULL, 0, 0, (APTR)G_DASHBOARD_RULE},
+        {NM_ITEM, (CONST_STRPTR)"Manage Dashboard source rules...", NULL, 0, 0, (APTR)G_DASHBOARD_RULES},
         {NM_ITEM, (CONST_STRPTR)"Restore snoozed now", (CONST_STRPTR)"U", 0, 0, (APTR)G_UNSNOOZE},
         {NM_TITLE, (CONST_STRPTR)"Bulk", NULL, 0, 0, NULL},
         {NM_ITEM, (CONST_STRPTR)"Toggle selection", (CONST_STRPTR)"B", 0, 0, (APTR)G_BULK_TOGGLE},
@@ -1218,8 +1360,7 @@ static int open_ui(void)
         {NM_ITEM, (CONST_STRPTR)"Quiet for one hour", NULL, 0, 0, (APTR)G_HOUR},
         {NM_ITEM, (CONST_STRPTR)"Quiet hours and retention", NULL, 0, 0, (APTR)G_POLICY},
         {NM_ITEM, (CONST_STRPTR)"Simulate a presentation rule...", NULL, 0, 0, (APTR)G_SIMULATE},
-        {NM_ITEM, (CONST_STRPTR)"Start Workbench popup client", NULL, 0, 0, (APTR)G_PRESENTER},
-        {NM_ITEM, (CONST_STRPTR)"Send test notification", NULL, 0, 0, (APTR)G_TEST},
+        {NM_ITEM, (CONST_STRPTR)"Test toast", NULL, 0, 0, (APTR)G_TEST},
         {NM_ITEM, (CONST_STRPTR)"Export settings...", NULL, 0, 0, (APTR)G_EXPORT},
         {NM_ITEM, (CONST_STRPTR)"Import settings...", NULL, 0, 0, (APTR)G_IMPORT},
         {NM_TITLE, (CONST_STRPTR)"Gateway", NULL, 0, 0, NULL},
@@ -1269,6 +1410,7 @@ static int open_ui(void)
         gadget(BUTTON_KIND, G_LOG, half, dash.step * 5, half - 12, dash.step - 2, "Show service log", NULL);
         gadget(BUTTON_KIND, G_ABOUT, half, dash.step * 6, cell, dash.step - 2, "About", NULL);
         gadget(BUTTON_KIND, G_STATS, half + cell + 4, dash.step * 6, cell, dash.step - 2, "Diagnostics", NULL);
+        checkbox(G_TOASTS, half, dash.step * 7, "Workbench toasts", dash.toasts);
         button(G_HELP, 0, dash.step * 10, 3, "Help");
         button(G_APPLY, 1, dash.step * 10, 3, "Save");
         button(G_CLOSE, 2, dash.step * 10, 3, "Close");
@@ -1408,24 +1550,55 @@ static void restore_dashboard(void)
 static int claim_window(void)
 {
     struct MsgPort *other;
+    struct ToastSelection *selection = dash.open_id ?
+        AllocVec(sizeof(*selection), MEMF_PUBLIC | MEMF_CLEAR) : NULL;
     dash.guard = CreateMsgPort();
-    if (!dash.guard)
+    if (!dash.guard) {
+        if (selection)
+            FreeVec(selection);
         return 0;
+    }
     dash.guard->mp_Node.ln_Name = dash.preferences ? "AMINOTIS.PREFS" : "AMINOTIS.DASHBOARD";
     Forbid();
     other = FindPort(dash.guard->mp_Node.ln_Name);
     if (other) {
-        Signal((struct Task *)other->mp_SigTask, 1UL << other->mp_SigBit);
+        if (selection) {
+            selection->message.mn_Length = sizeof(*selection);
+            selection->id = dash.open_id;
+            selection->epoch = dash.open_epoch;
+            selection->fraction = dash.open_fraction;
+            PutMsg(other, &selection->message);
+        } else {
+            Signal((struct Task *)other->mp_SigTask, 1UL << other->mp_SigBit);
+        }
         Permit();
         DeleteMsgPort(dash.guard);
         return 0;
     }
     AddPort(dash.guard);
     Permit();
+    if (selection)
+        FreeVec(selection);
     return 1;
 }
 
-int main(void)
+static void read_toast_selections(void)
+{
+    struct Message *message;
+    while ((message = GetMsg(dash.guard)) != NULL) {
+        if (message->mn_Length == sizeof(struct ToastSelection) && !message->mn_ReplyPort) {
+            const struct ToastSelection *selected = (const struct ToastSelection *)message;
+            dash.open_id = selected->id;
+            dash.open_epoch = selected->epoch;
+            dash.open_fraction = selected->fraction;
+            FreeVec(message);
+        } else if (message->mn_ReplyPort) {
+            ReplyMsg(message);
+        }
+    }
+}
+
+int main(int argc, char **argv)
 {
     struct IntuiMessage *msg;
     ULONG signals, mask, kind;
@@ -1434,15 +1607,26 @@ int main(void)
     int closed = 0;
 
 #ifdef AN_PREFS
+    (void)argc;
+    (void)argv;
     dash.preferences = 1;
     dash.boot = an_option(AN_BOOT_OPT);
     dash.save = an_option(AN_HISTORY_OPT);
     dash.low = an_option(AN_LOW_OPT);
+    dash.toasts = an_option(AN_TOAST_OPT);
+#else
+    if (argc == 5 && !strcmp(argv[1], "TOAST") &&
+        (sscanf(argv[2], "%lu", &dash.open_id) != 1 ||
+         sscanf(argv[3], "%lu", &dash.open_epoch) != 1 ||
+         sscanf(argv[4], "%lu", &dash.open_fraction) != 1))
+        dash.open_id = 0;
 #endif
     if (!claim_window())
         return RETURN_WARN;
     an_install_assign();
     if (!dash.preferences) {
+        dash.measure_redraw = an_option("AmiNotis/MeasureRedraw");
+        dash.rule_count = an_load_dashboard_rules(dash.rules);
         dash.entries = AllocVec(AN_MAX_HISTORY * sizeof(dash.entries[0]), MEMF_CLEAR);
         dash.staging = AllocVec(AN_MAX_HISTORY * sizeof(dash.staging[0]), MEMF_CLEAR);
         if (!dash.entries || !dash.staging) {
@@ -1457,7 +1641,7 @@ int main(void)
     }
     if (open_ui() && an_clock_open(&dash.clock)) {
         an_clock_arm(&dash.clock, 0, 500000);
-        if (dash.preferences || !follow_digest())
+        if (dash.preferences || dash.open_id || !follow_digest())
             watch();
         draw();
         while (!closed && !dash.close_requested) {
@@ -1475,12 +1659,22 @@ int main(void)
             if (dash.app_port && (signals & (1UL << dash.app_port->mp_SigBit)) && read_app_messages())
                 restore_dashboard();
             if (signals & (1UL << dash.guard->mp_SigBit)) {
+                read_toast_selections();
                 restore_dashboard();
                 if (dash.window) {
                     WindowToFront(dash.window);
                     ActivateWindow(dash.window);
                 }
-                if (!dash.preferences)
+                if (dash.open_id && !dash.preferences) {
+                    dash.app[0] = dash.instance[0] = dash.query[0] = 0;
+                    dash.source = dash.pinned = dash.snoozed = dash.unread = dash.severity = 0;
+                    dash.completed = dash.expiring = dash.digest_end = 0;
+                    dash.grouped = 0;
+                    if (dash.search && dash.window)
+                        GT_SetGadgetAttrs(dash.search, dash.window, NULL, GTST_String, (ULONG)dash.query, TAG_DONE);
+                    an_close(&dash.client);
+                    refresh();
+                } else if (!dash.preferences)
                     follow_digest();
             }
             if (signals & (1UL << dash.clock.port->mp_SigBit)) {
@@ -1546,6 +1740,7 @@ int main(void)
     if (dash.staging)
         FreeVec(dash.staging);
     RemPort(dash.guard);
+    read_toast_selections();
     DeleteMsgPort(dash.guard);
     return RETURN_OK;
 }

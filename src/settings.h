@@ -3,6 +3,7 @@
 #include "store.h"
 
 #define AN_SERVICE_LOG "RAM:AmiNotis-service.log"
+#define AN_TOAST_OPT "AmiNotis/WorkbenchToasts"
 #define AN_LOW_OPT "AmiNotis/LowMemory"
 #define AN_LOW_HISTORY 24
 #define AN_COMPLETED_OPT "AmiNotis/CompletedMinutes"
@@ -21,6 +22,9 @@ struct ANHistoryFlush {
 int an_set_text(const char *name, const char *value);
 ULONG an_get_rule(const char *app, const char *instance);
 int an_save_rule(const char *app, const char *instance, ULONG flags);
+ULONG an_load_dashboard_rules(struct ANRule *rules);
+int an_save_dashboard_rule(const char *app, const char *instance, ULONG mode);
+int an_remove_dashboard_rule(const char *app, const char *instance);
 int an_option(const char *name);
 int an_set_option(const char *name, int on);
 void an_load_policy(struct ANPolicy *policy);

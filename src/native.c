@@ -6,6 +6,7 @@
 #include <proto/dos.h>
 #include <proto/exec.h>
 #include "native.h"
+#include "aminotis.h"
 
 struct Device *TimerBase;
 
@@ -67,6 +68,25 @@ int an_launch(const char *program)
         return 0;
     }
     return 1;
+}
+
+int an_presenter_running(void)
+{
+    int running;
+    Forbid();
+    running = FindPort(AN_PRESENTER_PORT) != NULL;
+    Permit();
+    return running;
+}
+
+void an_stop_presenter(void)
+{
+    struct MsgPort *port;
+    Forbid();
+    port = FindPort(AN_PRESENTER_PORT);
+    if (port)
+        Signal((struct Task *)port->mp_SigTask, SIGBREAKF_CTRL_C);
+    Permit();
 }
 
 void an_install_assign(void)

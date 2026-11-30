@@ -61,7 +61,7 @@ int an_set_option(const char *name, int on)
     return an_set_text(name, on ? "1" : "0");
 }
 
-static ULONG read_rules(struct ANRule *rules)
+static ULONG read_rules(struct ANRule *rules, const char *path)
 {
     BPTR file;
     char line[128], app[32], source[32], extra;
@@ -70,7 +70,7 @@ static ULONG read_rules(struct ANRule *rules)
     ULONG count = 0;
     char *newline;
     memset(rules, 0, AN_RULES * sizeof(*rules));
-    file = Open("ENV:AmiNotis/Rules", MODE_OLDFILE);
+    file = Open((STRPTR)path, MODE_OLDFILE);
     if (!file)
         return 0;
     while (count < AN_RULES && FGets(file, (STRPTR)line, sizeof(line))) {
@@ -96,49 +96,78 @@ static ULONG read_rules(struct ANRule *rules)
 
 void an_load_rules(struct ANStore *store)
 {
-    store->rule_count = read_rules(store->rules);
+    store->rule_count = read_rules(store->rules, "ENV:AmiNotis/Rules");
 }
 
 ULONG an_get_rule(const char *app, const char *instance)
 {
     struct ANRule rules[AN_RULES];
-    ULONG i, count = read_rules(rules);
+    ULONG i, count = read_rules(rules, "ENV:AmiNotis/Rules");
     for (i = 0; i < count; ++i)
         if (!strcmp(rules[i].app, app) && !strcmp(rules[i].source, instance))
             return rules[i].flags;
     return AN_RULE_DEFAULT;
 }
 
-int an_save_rule(const char *app, const char *instance, ULONG flags)
+static int save_rule(const char *app, const char *instance, ULONG flags, const char *file)
 {
     static struct ANRule rules[AN_RULES];
     static char text[AN_RULES * 72 + 1];
     struct ANRule *rule;
     ULONG i, count;
     char *p = text;
+    char path[64];
 
     if (!app[0] || strlen(app) >= sizeof(rules[0].app) ||
         strlen(instance) >= sizeof(rules[0].source) ||
         strpbrk(app, " \t\r\n") || strpbrk(instance, " \t\r\n") || app[0] == '#')
         return 0;
-    count = read_rules(rules);
+    sprintf(path, "ENV:%s", file);
+    count = read_rules(rules, path);
     for (i = 0; i < count; ++i)
         if (!strcmp(rules[i].app, app) && !strcmp(rules[i].source, instance))
             break;
-    if (i == AN_RULES)
-        return 0;
-    rule = &rules[i];
-    strcpy(rule->app, app);
-    strcpy(rule->source, instance);
-    rule->flags = flags;
-    if (i == count)
-        ++count;
+    if (flags == ~0UL) {
+        if (i == count)
+            return 1;
+        --count;
+        memmove(&rules[i], &rules[i + 1], (count - i) * sizeof(rules[0]));
+    } else {
+        if (i == AN_RULES)
+            return 0;
+        rule = &rules[i];
+        strcpy(rule->app, app);
+        strcpy(rule->source, instance);
+        rule->flags = flags;
+        if (i == count)
+            ++count;
+    }
     for (i = 0; i < count; ++i) {
         rule = &rules[i];
         p += sprintf(p, "%s %s %lu\n", rule->app,
                      rule->source[0] ? rule->source : "-", rule->flags);
     }
-    return an_set_text("AmiNotis/Rules", text);
+    return an_set_text(file, count ? text : "\n");
+}
+
+int an_save_rule(const char *app, const char *instance, ULONG flags)
+{
+    return save_rule(app, instance, flags, "AmiNotis/Rules");
+}
+
+ULONG an_load_dashboard_rules(struct ANRule *rules)
+{
+    return read_rules(rules, "ENV:AmiNotis/DashboardRules");
+}
+
+int an_save_dashboard_rule(const char *app, const char *instance, ULONG mode)
+{
+    return save_rule(app, instance, mode, "AmiNotis/DashboardRules");
+}
+
+int an_remove_dashboard_rule(const char *app, const char *instance)
+{
+    return save_rule(app, instance, ~0UL, "AmiNotis/DashboardRules");
 }
 
 static int valid_policy(const struct ANPolicy *policy)

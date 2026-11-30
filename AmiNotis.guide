@@ -1,7 +1,7 @@
 @database AmiNotis.guide
-@$VER: AmiNotis Help 0.1
+@$VER: AmiNotis Help 0.2
 @node Main "AmiNotis Help"
-@{b}AmiNotis 0.1 Help@{ub}
+@{b}AmiNotis 0.2 Help@{ub}
 
 @{" Getting started            " link Start}
 @{" Optional Workbench popup client " link Presenter}
@@ -15,9 +15,10 @@ The Dashboard and SDK clients can read the same shared inbox.
 @endnode
 
 @node Start "Getting started"
-Open SYS:Prefs/AmiNotisPrefs and select Start. Open the Dashboard
-from SYS:Utilities and choose Presentation > Send test
-notification. Choose View > Iconify Dashboard to leave it running
+Open SYS:Prefs/AmiNotisPrefs and select Start. Workbench toasts
+default to off. Enable Workbench toasts and select Save, then open
+SYS:Utilities/AmiNotisDashboard and choose Presentation > Test toast.
+Choose View > Iconify Dashboard to leave it running
 as an icon. Double-click its Workbench icon to restore the window.
 
 Start at system boot creates a Workbench startup shortcut. Use Start
@@ -28,10 +29,10 @@ Dashboard or Preferences leaves the gateway running.
 @endnode
 
 @node Presenter "Optional Workbench popup client"
-The optional Workbench popup client shows popups and plays sounds
-even when the Dashboard is closed. To use it, choose Presentation >
-Start Workbench popup client in the Dashboard. You can also run
-AmiNotisPresenter from Shell after starting the gateway.
+The optional Workbench toast daemon shows popups and plays sounds.
+In AmiNotis Preferences, check Workbench toasts and choose Save.
+Uncheck it and save to stop the daemon while leaving the gateway running.
+When enabled, the daemon also starts with the gateway.
 
 Leave the popup client stopped if you prefer an inbox on its own or
 if another client already presents notifications. Source rules and

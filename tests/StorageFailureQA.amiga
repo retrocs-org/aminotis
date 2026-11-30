@@ -1,0 +1,22 @@
+; Disposable guest only. QA: must contain the runtime and be writable.
+
+FailAt 21
+Assign AmiNotis: QA:
+SetEnv AmiNotis/SaveHistory 1
+Run >NIL: QA:AmiNotisService
+Wait 2
+QA:AmiNotisLog TAG StorageQA Save this baseline
+Wait 13
+Copy ENVARC:AmiNotis/History QA:baseline QUIET
+MakeDir ENVARC:AmiNotis/History.new
+Echo block > ENVARC:AmiNotis/History.new/sentinel
+QA:AmiNotisLog TAG StorageQA Save after recovery
+Wait 13
+QA:AmiNotisNotify STATUS MACHINE > QA:failed.txt
+Copy ENVARC:AmiNotis/History QA:during-failure QUIET
+Delete ENVARC:AmiNotis/History.new/sentinel QUIET
+Delete ENVARC:AmiNotis/History.new QUIET
+Wait 8
+QA:AmiNotisNotify STATUS MACHINE > QA:recovered.txt
+Copy ENVARC:AmiNotis/History QA:after-recovery QUIET
+Echo done > QA:done.txt

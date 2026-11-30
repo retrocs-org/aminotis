@@ -30,7 +30,8 @@ static int snapshot(struct ANRequest *request, struct ANStatus *cursor)
            cursor->epoch, cursor->epoch_fraction, cursor->revision, count);
     for (i = 0; i < count; ++i) {
         ULONG repeats = AN_GROUP_COUNT(inbox[i].presentation);
-        printf("  %s/%s #%lu %s", inbox[i].app, inbox[i].source, inbox[i].id, inbox[i].title);
+        printf("  %s/%s #%lu %s %s", inbox[i].app, inbox[i].source, inbox[i].id,
+               inbox[i].unread ? "[unread]" : "[read]", inbox[i].title);
         if (repeats > 1)
             printf(" [%lu]", repeats);
         putchar('\n');

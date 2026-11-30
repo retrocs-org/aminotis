@@ -32,7 +32,14 @@ Use `DEST "Work:AmiNotis"` to select another existing parent. Use `BOOT` or
 `NOBOOT` to change the Workbench startup shortcut. Preferences has the same
 boot toggle.
 
-Open `SYS:Prefs/AmiNotisPrefs` and select **Start**. Open the Dashboard from `SYS:Utilities`, then use **Presentation → Send test notification**.
+Open `SYS:Prefs/AmiNotisPrefs`, select **Start**, then enable **Workbench
+toasts** and select **Save**. Open the Dashboard from `SYS:Utilities` and
+choose **Presentation → Test toast**.
+
+**Open** on a toast selects its notification in the Dashboard. A same-source
+summary opens the newest notification it received. **Dismiss** closes the
+toast and retains the inbox entry. **Actions** is available for notifications
+that expose publisher actions.
 From Shell you can run the same workflow directly:
 
 ```text
@@ -46,6 +53,48 @@ Closing Preferences or Dashboard leaves the service running. Stop from
 Preferences or with `AmiNotis:AmiNotisNotify STOP`. When using the unpacked
 executables directly, keep them together. The first service or UI launch
 creates the `AmiNotis:` assign from its program drawer when necessary.
+
+### Check a client integration
+
+For Shell health checks, use `AmiNotis:AmiNotisNotify STATUS MACHINE`.
+It prints one line of `key=value` fields and returns 0 for a running
+gateway, 5 for a history write failure, 10 if stopped, or 20 if the
+health request itself fails.
+
+1. In one Shell, run `AmiNotis:AmiNotisSubscriber MyBackup`. It prints the
+   filtered inbox and watches for history and unread changes.
+2. In another Shell, run
+   `AmiNotis:AmiNotisLog TAG MyBackup Nightly backup completed`.
+   The event should appear in the subscriber output and the Dashboard.
+3. Open the event in the Dashboard or explicitly mark it read. The subscriber
+   prints a fresh snapshot when the gateway signals the acknowledgement.
+   Dismiss the event and check that it disappears from the next snapshot.
+
+The SDK subscriber demonstrates paging an `AN_LIST` snapshot, keeping the
+gateway epoch and revision, and refreshing after `AN_WATCH`. AmiRocket is an
+example source. A future NovaDock client can consume the same shared state.
+
+To focus the Dashboard on a noisy source, select it in the source filter
+and cycle severity to **Warning and error**. This view filter is local to
+the Dashboard.
+To keep a rule across restarts, select an event or choose its source,
+then use **Dashboard source visibility** in the notification menu.
+Choose **All notifications**, **Warnings and errors**, or **Mute in
+Dashboard**. Muted sources remain selectable from the source picker.
+Use **Inbox → Manage Dashboard source rules** to edit or remove a saved
+rule even when that source has no current events.
+
+For a notification that should disappear after a day, post it with a
+time to live in seconds:
+
+```text
+AmiNotis:AmiNotisNotify APP MyBackup LEVEL WARN TITLE "Backup needs attention" TTL 86400
+```
+
+The Dashboard shows the remaining time in the selected item's details.
+Use **View → Show / hide expiring notifications** to see only entries with
+a deadline. Posts without an expiry are unaffected by this view when it
+is off.
 
 ## Browse and quiet notifications
 
@@ -224,7 +273,7 @@ After one hour, successful jobs move out of the main inbox into
 **View → Show / hide Completed jobs**. Pinned jobs and unread failures
 stay visible. Change the interval in **View → Completed jobs interval**.
 
-See [RELEASING.md](RELEASING.md) to build, verify and prepare the 0.1 release and its PHP download site.
+See [RELEASING.md](RELEASING.md) to build, verify and prepare a release and its PHP download site.
 
 
 ### Gateway and presentation
@@ -235,10 +284,11 @@ Quiet mode affects bundled Workbench popups and sounds. It leaves inbox
 delivery and subscriptions active. Independent clients can honor the
 shared quiet status or apply their own presentation policy.
 
-The gateway starts independently of clients. To use the bundled popup
-client, choose **Presentation → Start Workbench popup client** in the
-Dashboard, or launch `AmiNotisPresenter` from Shell after starting the
-gateway. To leave the Dashboard running without its window, choose
+**Workbench toasts** in Preferences controls the separate
+`AmiNotisPresenter` daemon. Save applies the switch immediately and the
+gateway starts the daemon on later launches when enabled. Turning it off
+closes the Workbench toasts while the gateway and shared inbox continue
+running. To leave the Dashboard running without its window, choose
 **View → Iconify Dashboard** and double-click its Workbench icon to restore it.
 
 For Workbench help, choose **Gateway → AmiNotis Help** in Preferences or

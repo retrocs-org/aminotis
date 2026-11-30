@@ -91,7 +91,10 @@ function aminotis_release_payload(array $raw, string $repository): ?array
             'checksum' => $assets[$name . '.sha256']['browser_download_url'] ?? null,
         ];
     }
-    return ['version' => $version, 'files' => $files, 'notes' => $base . '/releases/tag/' . $tag];
+    $published = $raw['published_at'] ?? null;
+    $date = is_string($published) && preg_match('/\A(\d{4}-\d{2}-\d{2})T\d{2}:\d{2}:\d{2}Z\z/', $published, $parts)
+        ? $parts[1] : null;
+    return ['version' => $version, 'files' => $files, 'notes' => $base . '/releases/tag/' . $tag, 'date' => $date];
 }
 
 function aminotis_release_catalog(?callable $fetch = null, ?string $cache = null, ?int $now = null): array

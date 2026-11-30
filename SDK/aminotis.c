@@ -72,11 +72,20 @@ int an_submit(struct ANClient *client, const struct ANRequest *request)
 int an_receive(struct ANClient *client, struct ANResponse *response)
 {
     struct ANMessage *message;
+    struct Node *node;
     if (!client->pending)
         return 0;
-    message = (struct ANMessage *)GetMsg(client->reply);
-    if (!message || message != client->pending)
+    message = client->pending;
+    Forbid();
+    for (node = client->reply->mp_MsgList.lh_Head; node->ln_Succ; node = node->ln_Succ)
+        if (node == &message->message.mn_Node)
+            break;
+    if (!node->ln_Succ) {
+        Permit();
         return 0;
+    }
+    Remove(node);
+    Permit();
     if (message->message.mn_Length != sizeof(*message) ||
         message->magic != AN_MAGIC || message->version != AN_VERSION || message->phase != AN_REPLIED) {
         memset(response, 0, sizeof(*response));
@@ -94,7 +103,7 @@ static void cancel(struct ANClient *client)
     struct ANMessage *message = client->pending;
     if (!message)
         return;
-    /* The service handles native messages and its watch list under Forbid. */
+    /* The gateway keeps pending packets linked until it commits the reply. */
     Forbid();
     Remove(&message->message.mn_Node);
     client->pending = NULL;

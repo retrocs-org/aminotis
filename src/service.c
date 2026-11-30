@@ -23,6 +23,8 @@ struct RxsLib *RexxSysBase;
 static struct ANStore store;
 static struct ANResponse rexx_response;
 static struct List watchers;
+/* Keep the in-flight request linked so SDK cancellation can remove it. */
+static struct List in_flight;
 static int stopping, open_history, reload_rules;
 static ULONG last_amirc;
 
@@ -207,6 +209,8 @@ static void legacy_message(struct ANLegacyMessage *message, ULONG now)
 
 static int native_message(struct MsgPort *native, ULONG now)
 {
+    static struct ANRequest request;
+    static struct ANResponse response;
     struct ANMessage *message;
     struct Node *node;
     unsigned watch_count = 0;
@@ -226,9 +230,21 @@ static int native_message(struct MsgPort *native, ULONG now)
             memset(&message->response, 0, sizeof(message->response));
             message->response.result = stopping ? AN_UNAVAILABLE : AN_VERSION_ERROR;
         } else {
-            dispatch(&message->request, &message->response, now);
-            if (message->request.operation == AN_WATCH &&
-                !watch_ready(&message->request, message->response.id)) {
+            request = message->request;
+            AddTail(&in_flight, &message->message.mn_Node);
+            Permit();
+            dispatch(&request, &response, now);
+            Forbid();
+            /* DOS or library calls may yield. A timed-out client can have
+               unlinked and freed the original packet during dispatch. */
+            message = (struct ANMessage *)RemHead(&in_flight);
+            if (!message) {
+                Permit();
+                return 1;
+            }
+            message->response = response;
+            if (request.operation == AN_WATCH &&
+                !watch_ready(&request, response.id)) {
                 for (node = watchers.lh_Head; node->ln_Succ; node = node->ln_Succ)
                     ++watch_count;
                 if (watch_count < AN_WATCH_LIMIT) {
@@ -416,6 +432,8 @@ int main(void)
         an_store_remember_source(&store, &store.events[i], now.tv_secs);
     watchers.lh_Head = (struct Node *)&watchers.lh_Tail;
     watchers.lh_TailPred = (struct Node *)&watchers.lh_Head;
+    in_flight.lh_Head = (struct Node *)&in_flight.lh_Tail;
+    in_flight.lh_TailPred = (struct Node *)&in_flight.lh_Head;
     native = publish(AN_PORT);
     an_clock_arm(&clock, 1, 0);
     if (!native) {
@@ -435,6 +453,8 @@ int main(void)
     logged_storage = store.status.storage;
     logged_dropped = store.status.dropped;
     an_launch("AmiNotis:AmiNotisHistoryWriter");
+    if (an_option(AN_TOAST_OPT) && !an_presenter_running())
+        an_launch("AmiNotis:AmiNotisPresenter MANAGED");
     do {
         signals = Wait(mask | an_adapter_signals());
         if (signals & SIGBREAKF_CTRL_C)

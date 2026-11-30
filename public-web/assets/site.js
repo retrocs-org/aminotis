@@ -15,8 +15,7 @@ for (const button of languages) {
     });
 }
 
-document.querySelector('#copy').addEventListener('click', async () => {
-    const example = examples.find(item => !item.hidden);
+async function copyExample(example, status) {
     try {
         await navigator.clipboard.writeText(example.textContent);
         status.textContent = 'Example copied.';
@@ -28,4 +27,13 @@ document.querySelector('#copy').addEventListener('click', async () => {
         selection.addRange(range);
         status.textContent = 'Example selected. Use your system copy shortcut.';
     }
-});
+}
+
+document.querySelector('#copy').addEventListener('click', () =>
+    copyExample(examples.find(item => !item.hidden), status));
+
+for (const button of document.querySelectorAll('[data-copy-command]')) {
+    button.addEventListener('click', () =>
+        copyExample(document.getElementById(button.dataset.copyCommand),
+            button.closest('.terminal').querySelector('.copy-status')));
+}

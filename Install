@@ -9,7 +9,7 @@
 (set #startup (= (getenv "AmiNotis/Boot") "1"))
 (set #installed (= (exists (tackon #dest "AmiNotisService") (noreq)) 1))
 (set #level @user-level)
-(welcome "AmiNotis 0.1 - Notifications for AmigaOS\nShared notification gateway and Workbench dashboard.")
+(welcome "AmiNotis 0.2 - Notifications for AmigaOS\nShared notification gateway and Workbench dashboard.")
 
 (if #installed
  ((user 1)
@@ -52,8 +52,8 @@
 (working "Installing AmiNotis...")
 (set #result (run (cat "\"" #helper "\" DEST \"" #dest "\"" #mode)))
 (if (> #result 5) (abort "AmiNotis could not complete the installation. Check the destination and retry."))
-(set #result-text "AmiNotis 0.1 installed.")
-(if #installed (set #result-text "AmiNotis 0.1 updated."))
+(set #result-text "AmiNotis 0.2 installed.")
+(if #installed (set #result-text "AmiNotis 0.2 updated."))
 (if (= #result 5) (set #result-text "AmiNotis was copied. Check service status in Preferences."))
 (set #boot-result "Disabled")
 (if #startup (set #boot-result "Enabled - SYS:WBStartup"))

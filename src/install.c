@@ -343,9 +343,11 @@ static int stop_service(int *was_running)
     *was_running = result == AN_OK;
     if (result != AN_OK && result != AN_UNAVAILABLE)
         return 0;
+    /* A managed presenter can wait for the gateway indefinitely. */
+    an_stop_presenter();
     for (i = 0; i < 50; ++i) {
         Forbid();
-        result = FindPort(AN_PORT) != NULL || FindPort("AMINOTIS.PRESENTER") != NULL ||
+        result = FindPort(AN_PORT) != NULL || FindPort(AN_PRESENTER_PORT) != NULL ||
                  FindPort(AN_HISTORY_PORT) != NULL;
         Permit();
         if (!result)

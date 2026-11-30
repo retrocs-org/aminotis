@@ -117,6 +117,8 @@ static int run_burst(void)
     ULONG baseline, ready, minimum, current, saved, dropped, skipped = 0;
     struct ANEvent initial_view;
     unsigned i, tick, next = 0, accepted = 0, submitted = 0, replies = 0;
+    unsigned rate_limited = 0, full = 0, other = 0;
+    ULONG accepted_ids[BURST_SIZE], stored = 0;
     LONG popup = -1, inbox = -1, queue = -1, history = -1;
     int rc = 20;
 
@@ -165,14 +167,20 @@ static int run_burst(void)
             minimum = current;
         if (popup < 0 && window_visible("AmiNotis Popup"))
             popup = elapsed_since(&before);
-        /* The service processes posts in FIFO order on the shared reply port. */
+        /* A shared port avoids exhausting task signals on a 16-post burst. */
         while (next < BURST_SIZE) {
             if (producers[next].pending) {
                 if (!an_receive(&producers[next], &response))
                     break;
                 ++replies;
                 if (response.result == AN_OK)
-                    ++accepted;
+                    accepted_ids[accepted++] = response.id;
+                else if (response.result == AN_BUSY)
+                    ++rate_limited;
+                else if (response.result == AN_INBOX_FULL)
+                    ++full;
+                else
+                    ++other;
             }
             ++next;
         }
@@ -195,13 +203,43 @@ static int run_burst(void)
            "history-save-us=%ld presentation-omitted=%lu\n",
            submitted, accepted, replies, (LONG)baseline - (LONG)ready,
            (LONG)baseline - (LONG)minimum, minimum, popup, inbox, queue, history, skipped);
-    if (an_call(&client, &request, &response, 25) == AN_OK)
+    for (i = 0; i < 20; ++i) {
+        if (an_call(&client, &request, &response, 25) == AN_OK &&
+            response.page.events[3].attention != initial_view.attention)
+            break;
+        Delay(5);
+    }
+    if (response.result == AN_OK) {
         printf("dashboard history-pages=%lu source-pages=%lu snapshot-attempts=%lu completed=%lu\n",
                response.page.events[3].id - initial_view.id,
                response.page.events[3].created - initial_view.created,
                response.page.events[3].updated - initial_view.updated,
                response.page.events[3].attention - initial_view.attention);
-    if (accepted == BURST_SIZE && popup >= 0 && queue >= 0 && history >= 0)
+    }
+    an_request(&request, AN_LIST);
+    strcpy(request.event.app, "AmiNotisBenchmark");
+    request.flags = AN_INCLUDE_SNOOZED;
+    for (;;) {
+        unsigned row;
+        if (an_call(&client, &request, &response, 50) != AN_OK) {
+            puts("FAIL unable to verify stored burst notifications");
+            goto done;
+        }
+        for (row = 0; row < response.count; ++row)
+            for (i = 0; i < accepted; ++i)
+                if (response.page.events[row].id == accepted_ids[i])
+                    ++stored;
+        if (!response.more)
+            break;
+        if (!response.count || request.offset + response.count >= AN_MAX_HISTORY)
+            goto done;
+        request.offset += response.count;
+        request.flags |= AN_VIEW_SNAPSHOT;
+        an_use_cursor(&request, &response.status);
+    }
+    printf("burst attempted=%u submit-failed=%u rate-limited=%u inbox-full=%u other=%u stored=%lu\n",
+           BURST_SIZE, BURST_SIZE - submitted, rate_limited, full, other, stored);
+    if (accepted == BURST_SIZE && stored == BURST_SIZE && popup >= 0 && queue >= 0 && history >= 0)
         rc = 0;
 done:
     for (i = 0; i < BURST_SIZE; ++i) {
@@ -214,16 +252,83 @@ done:
     return rc;
 }
 
+static int full_snapshot(const char *query, ULONG expected)
+{
+    struct ANRequest request;
+    struct ANStatus cursor = {0};
+    struct timeval start;
+    ULONG rows = 0, pages = 0;
+    an_request(&request, AN_LIST);
+    strcpy(request.event.app, "FullInboxQA");
+    strcpy(request.event.title, query);
+    GetSysTime(&start);
+    do {
+        an_use_cursor(&request, &cursor);
+        request.offset = rows;
+        if (an_call(&client, &request, &response, 100) != AN_OK ||
+            (response.more && !response.count))
+            return 0;
+        cursor = response.status;
+        request.flags |= AN_VIEW_SNAPSHOT;
+        rows += response.count;
+        ++pages;
+    } while (response.more && rows <= AN_MAX_HISTORY);
+    printf("query=%s rows=%lu pages=%lu snapshot-us=%ld\n",
+           query[0] ? query : "all", rows, pages, elapsed_since(&start));
+    return !response.more && rows == expected;
+}
+
+static int run_full(void)
+{
+    struct ANRequest request;
+    ULONG i, capacity;
+    int ok = 0;
+    if (!an_launch("AmiNotis:AmiNotisService"))
+        return 20;
+    Delay(100);
+    an_request(&request, AN_STATUS);
+    if (an_call(&client, &request, &response, 100) != AN_OK || response.status.count) {
+        puts("FAIL full-inbox benchmark requires a running service with empty history");
+        goto stop;
+    }
+    capacity = an_option(AN_LOW_OPT) ? AN_LOW_HISTORY : AN_MAX_HISTORY;
+    for (i = 0; i < capacity; ++i) {
+        an_request(&request, AN_POST);
+        strcpy(request.event.app, "FullInboxQA");
+        sprintf(request.event.source, "Worker%lu", i / 4);
+        request.event.severity = AN_WARNING;
+        sprintf(request.event.title, i == 0 ? "FindMe %lu" : "Full inbox event %lu", i);
+        if (an_call(&client, &request, &response, 100) != AN_OK) {
+            printf("FAIL full-inbox post %lu, result %lu\n", i, response.result);
+            goto stop;
+        }
+    }
+    ok = full_snapshot("", capacity) && full_snapshot("FindMe", 1) && full_snapshot("", capacity);
+stop:
+    an_request(&request, AN_STOP);
+    an_call(&client, &request, &response, 100);
+    return ok ? 0 : 20;
+}
+
 int main(int argc, char **argv)
 {
     struct ANClock clock;
     int old, ok, standard;
     int burst = argc == 2 && !strcmp(argv[1], "BURST");
+    int full = argc == 2 && !strcmp(argv[1], "FULL");
     Forbid();
     ok = FindPort(AN_PORT) == NULL;
     Permit();
-    if (!ok || an_option(AN_HISTORY_OPT) != burst || !an_clock_open(&clock))
+    if (!ok || an_option(AN_HISTORY_OPT) != burst || !an_clock_open(&clock)) {
+        puts("FAIL benchmark requires a stopped service and the expected Save history setting");
         return 20;
+    }
+    if (full) {
+        ok = run_full();
+        an_close(&client);
+        an_clock_close(&clock);
+        return ok;
+    }
     if (burst) {
         ok = run_burst();
         an_close(&client);

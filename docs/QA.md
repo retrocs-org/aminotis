@@ -23,7 +23,9 @@ AmiNotis:AmiNotisNotify STOP
 
 The native QA binary uses two SDK clients and checks discovery, a concurrent
 arrival during acknowledgement, a watch reply, and cancellation of a parked
-watch. Repeat with a fresh process for each run.
+watch. It also disconnects a reader, marks one event read and dismisses
+another through a second client, then checks the old watch cursor and the
+reconnected snapshot. Repeat with a fresh process for each run.
 
 For the native AmiRocket fixture, set `AmiNotis/AmiRocket` to
 `AMIROCKET.2` in ENV, then start a fresh service with an empty inbox and run
@@ -48,6 +50,19 @@ Manual scenarios for release QA:
   current file with a valid backup and enforce disk-full or write protection.
 - Run Installer with and without BOOT on a disposable Amiga volume. Reboot
   and check the startup icon. Reinstall and check settings are preserved.
+- For an upgrade, install the published 0.1 package, enable saved history
+  and boot startup, leave the gateway running, and post one read and one
+  unread event. Customize each installed app icon. Update using 0.2 and
+  verify the running state, icons, boot option, and both read states.
+  Uninstall, verify the boot entry and executables are gone, reinstall,
+  and verify that shared history can still be restored.
+
+To repeat the upgrade scenario, assign `Old:` to the extracted 0.1 drawer,
+`New:` to the extracted development drawer, and `QA:` to a writable
+fixture drawer containing `AmiNotisPersistQA`, `UpgradeQA.amiga`, and a
+custom `Custom.info` that differs from the bundled app icons. Execute
+`QA:UpgradeQA.amiga` on a clean, disposable guest. Compare both exported
+`Updated*.info` files byte-for-byte with `Custom.info`.
 - With the future NovaDock consumer, post while NovaDock is stopped and
   start it afterward. Compare its badge and dashboard against the same
   service load and check reconnection during a restart.
@@ -217,3 +232,47 @@ On the emulated 68040, the packaged installer installed AmiNotisLog.
 The Shell fixture posted words, replaced an event by ID, read multiline
 file input and redirected standard input, and verified the three resulting
 entries and severity through the Exec SDK. Oversized input was rejected.
+
+## 0.2 low-memory measurements
+
+For a combined restart soak, use a clean disposable guest and enable
+`AmiNotis/SaveHistory` and `AmiNotis/WorkbenchToasts` in ENV. Leave the
+gateway stopped, open Dashboard, and run `AmiNotisSoak 24 HISTORY`.
+Iconify and restore Dashboard while the fixture runs. The fixture sends
+19 events per cycle, checks popup visibility and unread counts, and
+verifies history restoration on each subsequent gateway start. On a
+failure, preserve the guest and record the task, fault address, and
+last completed operation before rebooting.
+
+On an emulated Amiga 500 with a 68000 and 4 MiB Fast RAM, the standard
+configuration used 458,568 bytes of public memory and the low-memory
+configuration used 423,432 bytes, a reduction of 35,136 bytes. Both reported
+zero presenter and writer wakes in the two-second idle sample. The single
+popup samples were 133 ms and 148 ms respectively. These are whole-guest
+measurements from one run. A subsequent 16-post burst stored all 16
+notifications and omitted eight popups. All post replies arrived in
+758 ms. The first popup appeared after 1.12 s.
+
+Run `AmiNotisBench FULL` on a clean guest with the service stopped and
+history saving disabled. It fills the active history capacity, then records
+SDK snapshot timings for the full inbox, a one-match search, and a full
+refresh. Those timings exclude Workbench redraw time. For redraw timings,
+set `AmiNotis/MeasureRedraw` to 1 in ENV before opening Dashboard and
+read `RAM:AmiNotis-redraw.log` after refreshing. The log measures rebuilding
+the list and updating the GadTools list view, excluding SDK paging.
+
+On a disposable guest, use `tests/StorageFailureQA.amiga` to block the
+history staging path after a baseline save. Inspect `failed.txt` and
+`recovered.txt` in QA: and compare `baseline` with `during-failure`
+byte-for-byte. `after-recovery` should contain the new notification.
+The fixture exercises a staging write failure and does not fill the volume.
+On the 68040 guest, the gateway reported `storage=failed` while the
+staging path was blocked and returned to `storage=enabled` after it was
+cleared, without restarting. The Dashboard subsequently built and
+redrew the two-row inbox in 1.35 ms.
+
+To isolate a Workbench failure, start with an empty inbox and run
+`AmiNotisUIQA` to check window startup. In separate clean boots, test
+Dashboard with preloaded entries, gateway restart with Dashboard open,
+and installer maintenance. Log the last completed action, task name
+and exception code before restarting the guest.

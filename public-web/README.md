@@ -29,6 +29,6 @@ Deploy the website from `public-web` or from the prepared release’s
 ## Workbench screenshots
 
 The PNGs in `assets/screenshots` are cropped FS-UAE captures of the AmiNotis
-0.1 runtime running on an emulated Amiga 4000. The dashboard shows sample
-posts submitted through `AmiNotisNotify`, including a running job at 65%.
-Both screenshots link to their full-resolution images.
+0.2 runtime running on an emulated Amiga 4000. Dashboard and
+Diagnostics show sample backup and disk notifications. Preferences shows
+the Workbench toast daemon switch and running status.

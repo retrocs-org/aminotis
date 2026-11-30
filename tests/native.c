@@ -19,6 +19,7 @@ int main(void)
     struct ANRequest req;
     struct ANStatus snapshot;
     unsigned i;
+    ULONG read_id, dismissed_id;
     an_request(&req, AN_STATUS);
     if (an_call(&writer, &req, &reply, 100) != AN_OK)
         return fail("discover");
@@ -76,6 +77,40 @@ int main(void)
     an_request(&req, AN_SET_DND);
     if (an_call(&writer, &req, &reply, 100) != AN_OK)
         return fail("reset quiet");
+    an_request(&req, AN_POST);
+    strcpy(req.event.app, "ReconnectQA");
+    strcpy(req.event.title, "Keep as read");
+    if (an_call(&writer, &req, &reply, 100) != AN_OK)
+        return fail("reconnect fixture post");
+    read_id = reply.id;
+    strcpy(req.event.title, "Dismiss while offline");
+    if (an_call(&writer, &req, &reply, 100) != AN_OK)
+        return fail("reconnect fixture second post");
+    dismissed_id = reply.id;
+    snapshot = reply.status;
+    an_close(&reader);
+    an_request(&req, AN_READ);
+    an_use_cursor(&req, &snapshot);
+    req.id = read_id;
+    if (an_call(&writer, &req, &reply, 100) != AN_OK)
+        return fail("offline read");
+    an_request(&req, AN_DISMISS);
+    an_use_cursor(&req, &reply.status);
+    req.id = dismissed_id;
+    if (an_call(&writer, &req, &reply, 100) != AN_OK)
+        return fail("offline dismiss");
+    an_request(&req, AN_WATCH);
+    an_use_cursor(&req, &snapshot);
+    req.value = AN_CHANGE_HISTORY | AN_CHANGE_UNREAD;
+    if (an_call(&reader, &req, &watch_reply, 100) != AN_OK ||
+        watch_reply.status.revision == snapshot.revision)
+        return fail("reconnect catch-up watch");
+    an_request(&req, AN_LIST);
+    strcpy(req.event.app, "ReconnectQA");
+    if (an_call(&reader, &req, &reply, 100) != AN_OK ||
+        reply.count != 1 || reply.more || reply.page.events[0].id != read_id ||
+        reply.page.events[0].unread)
+        return fail("reconnect snapshot lost read or dismiss");
     an_close(&reader);
     an_close(&writer);
     puts("PASS SDK discovery, publish, watch, snapshot acknowledgement, cancellation and selective wakeup");

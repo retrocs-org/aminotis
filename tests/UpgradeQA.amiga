@@ -1,0 +1,40 @@
+; Disposable guest only. Assign Old:, New: and QA: before executing.
+FailAt 5
+Old:AmiNotisInstall DEST SYS:AmiNotis BOOT
+SetEnv SAVE AmiNotis/SaveHistory 1
+Run >NIL: AmiNotis:AmiNotisService
+Wait 3
+QA:AmiNotisPersistQA UPGRADESEED
+Wait 3
+Copy QA:Custom.info TO SYS:Prefs/AmiNotisPrefs.info QUIET
+Copy QA:Custom.info TO SYS:Utilities/AmiNotisDashboard.info QUIET
+New:AmiNotisInstall DEST SYS:AmiNotis
+QA:AmiNotisPersistQA UPGRADEVERIFY
+SetEnv SAVE AmiNotis/WorkbenchToasts 1
+AmiNotis:AmiNotisNotify STOP
+Wait 3
+Run >NIL: AmiNotis:AmiNotisService
+Wait 3
+QA:AmiNotisPersistQA TOASTSON
+Copy SYS:Prefs/AmiNotisPrefs.info TO QA:UpdatedPrefs.info QUIET
+Copy SYS:Utilities/AmiNotisDashboard.info TO QA:UpdatedDashboard.info QUIET
+New:AmiNotisInstall DEST SYS:AmiNotis UNINSTALL
+QA:AmiNotisPersistQA TOASTSOFF
+If EXISTS SYS:WBStartup/AmiNotisService.info
+ Quit 20
+EndIf
+If EXISTS SYS:WBStartup/AmiNotisService
+ Quit 20
+EndIf
+If EXISTS SYS:Utilities/AmiNotisDashboard
+ Quit 20
+EndIf
+If EXISTS SYS:Prefs/AmiNotisPrefs
+ Quit 20
+EndIf
+New:AmiNotisInstall DEST SYS:AmiNotis BOOT
+Run >NIL: AmiNotis:AmiNotisService
+Wait 3
+QA:AmiNotisPersistQA UPGRADEVERIFY
+QA:AmiNotisPersistQA TOASTSON
+Echo "PASS upgrade, uninstall and reinstall"

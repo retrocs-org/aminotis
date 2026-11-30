@@ -63,9 +63,9 @@ function html(string $text): string
         </div>
         <figure class="preview" id="dashboard">
             <a class="capture-link" href="assets/screenshots/dashboard.png">
-                <img src="assets/screenshots/dashboard.png" width="640" height="486" alt="AmiNotis dashboard in Amiga Workbench showing sample backup, download, build, and disk notifications">
+                <img src="assets/screenshots/dashboard.png" width="636" height="482" alt="AmiNotis Dashboard showing sample backup and disk notifications">
             </a>
-            <figcaption>AmiNotis 0.1 running in Workbench with sample notifications.</figcaption>
+            <figcaption>AmiNotis 0.2 running in Workbench with sample notifications.</figcaption>
         </figure>
     </section>
 
@@ -76,7 +76,7 @@ function html(string $text): string
         </div>
         <figure>
             <a class="capture-link" href="assets/screenshots/preferences.png">
-                <img src="assets/screenshots/preferences.png" width="635" height="250" alt="Native AmiNotis Preferences window in Amiga Workbench" loading="lazy">
+                <img src="assets/screenshots/preferences.png" width="635" height="333" alt="Native AmiNotis Preferences window in Amiga Workbench" loading="lazy">
             </a>
             <figcaption>Native Preferences running in Workbench.</figcaption>
         </figure>
@@ -117,6 +117,7 @@ function html(string $text): string
             <details class="integration-details">
                 <summary>Shell, ARexx and C SDK examples</summary>
                 <p>Publish a notification directly or discover the local Exec message port <code>AMINOTIS.SERVICE</code> to read and watch the inbox.</p>
+                <p><a href="developers.php">Developer integration guide</a></p>
                 <div class="terminal">
                     <div class="terminal-top">
                         <div class="lang-tabs" aria-label="Example language">
@@ -138,6 +139,9 @@ function html(string $text): string
         <div class="release-heading">
             <div>
                 <h2 id="release-heading">Download AmiNotis<?= $release !== null ? ' ' . html($release['version']) : '' ?></h2>
+                <?php if ($release !== null): ?>
+                    <p>AmigaOS 3.0+ · 68000 or later<?php if ($release['date'] !== null): ?> · Released <time datetime="<?= html($release['date']) ?>"><?= html($release['date']) ?></time><?php endif; ?></p>
+                <?php endif; ?>
             </div>
             <div class="release-links">
                 <a class="soft-link" href="https://github.com/retrocs-org/aminotis">View on GitHub</a>
@@ -169,6 +173,7 @@ function html(string $text): string
                     </article>
                 <?php endforeach; ?>
             </div>
+            <p>Upgrading? Open <strong>Install</strong> and choose <strong>Update</strong> to retain your settings and saved history.</p>
             <?php if ($catalog['earlier']): ?>
                 <details class="older-releases">
                     <summary>Earlier releases</summary>
@@ -192,8 +197,30 @@ function html(string $text): string
         <ol>
             <li>Unpack the runtime LhA and open the <strong>Install</strong> icon in Workbench.</li>
             <li>Open <code>SYS:Prefs/AmiNotisPrefs</code> and select <strong>Start</strong>.</li>
-            <li>Open the Dashboard from Workbench’s Utilities drawer and choose <strong>Presentation → Send test notification</strong>.</li>
+            <li>Workbench toasts default to off. Enable <strong>Workbench toasts</strong> in Preferences and select <strong>Save</strong>. Open <code>SYS:Utilities/AmiNotisDashboard</code> and choose <strong>Presentation → Test toast</strong>.</li>
         </ol>
+        <div class="terminal">
+            <div class="terminal-top"><strong>Send a notification from Shell</strong><button type="button" data-copy-command="quickstart-command">Copy</button></div>
+            <pre id="quickstart-command"><code><?= html($examples['Shell']) ?></code></pre>
+            <p class="copy-status" role="status"></p>
+        </div>
+        <p>Look for the MyBackup notification in the Dashboard inbox.</p>
+    </section>
+    <section class="frame getting-started" id="troubleshooting">
+        <h2>Troubleshooting</h2>
+        <p>Check the gateway from Shell on AmiNotis 0.2 or later.</p>
+        <pre><code>AmiNotis:AmiNotisNotify STATUS MACHINE</code></pre>
+        <ul>
+            <li><strong>Missing AmiNotis: assign.</strong> Open Preferences and select Start. For the default installation, a Shell can also restore the assign with <code>Assign AmiNotis: SYS:AmiNotis</code>. Use your chosen drawer if you installed elsewhere.</li>
+            <li><strong><code>state=stopped</code>.</strong> Open <code>SYS:Prefs/AmiNotisPrefs</code> and select Start.</li>
+            <li><strong><code>storage=failed</code>.</strong> Check free space and write access on the volume containing <code>ENVARC:AmiNotis</code>. The writer retries while the gateway runs.</li>
+        </ul>
+        <p>In Preferences, choose <strong>Show service log</strong> to open <code>RAM:AmiNotis-service.log</code>.</p>
+        <figure>
+            <a class="capture-link" href="assets/screenshots/diagnostics.png">
+                <img src="assets/screenshots/diagnostics.png" width="200" height="202" alt="AmiNotis Diagnostics showing inbox capacity, unread count, sources, drops, and revision" loading="lazy">
+            </a>
+        </figure>
     </section>
 </main>
 <footer><div class="frame mast-inner"><a class="brand" href="#main"><img class="mark small" src="assets/aminotis-mark.png" alt="" width="33" height="33">AmiNotis</a><p>Built for Classic AmigaOS 3.x.</p></div></footer>

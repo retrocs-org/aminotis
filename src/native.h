@@ -13,4 +13,6 @@ void an_clock_arm(struct ANClock *clock, ULONG seconds, ULONG micros);
 void an_clock_close(struct ANClock *clock);
 void an_install_assign(void);
 int an_launch(const char *program);
+int an_presenter_running(void);
+void an_stop_presenter(void);
 #endif

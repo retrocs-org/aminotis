@@ -14,12 +14,14 @@
 static struct ANClient client;
 static struct ANRequest request;
 static struct ANResponse reply;
+static int combined;
 
 static int active(void)
 {
     int found;
     Forbid();
-    found = FindPort(AN_PORT) || FindPort(AN_HISTORY_PORT) || FindPort("AMINOTIS.PRESENTER");
+    found = FindPort(AN_PORT) || FindPort(AN_HISTORY_PORT) ||
+            (!combined && FindPort(AN_PRESENTER_PORT));
     Permit();
     return found;
 }
@@ -45,8 +47,12 @@ static int popup(void)
 
 static int call(enum ANOperation operation)
 {
+    int result;
     request.operation = operation;
-    return an_call(&client, &request, &reply, 100) == AN_OK;
+    result = an_call(&client, &request, &reply, 100);
+    if (result != AN_OK && operation != AN_STATUS)
+        printf("Gateway operation %u returned %d\n", (unsigned)operation, result);
+    return result == AN_OK;
 }
 
 static int round_trip(unsigned cycle)
@@ -64,7 +70,9 @@ static int round_trip(unsigned cycle)
         if (call(AN_STATUS))
             break;
     }
-    if (i == 45 || !an_launch("AmiNotis:AmiNotisPresenter"))
+    if (i == 45 || (combined && cycle > 1 &&
+                    (reply.status.count < 19 || reply.status.unread || reply.status.storage < 3)) ||
+        (!combined && !an_launch("AmiNotis:AmiNotisPresenter")))
         return 0;
     for (i = 0; i < 50; ++i) {
         int available;
@@ -78,7 +86,7 @@ static int round_trip(unsigned cycle)
     if (i == 50)
         return 0;
     an_request(&request, AN_POST);
-    strcpy(request.event.app, "Soak");
+    sprintf(request.event.app, "Soak%u", cycle);
     strcpy(request.event.title, "Visible popup probe");
     GetSysTime(&from);
     if (!call(AN_POST))
@@ -91,7 +99,7 @@ static int round_trip(unsigned cycle)
 
     for (i = 0; i < 18; ++i) {
         an_request(&request, AN_POST);
-        strcpy(request.event.app, "Soak");
+        sprintf(request.event.app, "Soak%u", cycle);
         sprintf(request.event.source, "sender-%u", i / 3);
         sprintf(request.event.event, "event-%u", i);
         strcpy(request.event.title, "Soak event");
@@ -101,7 +109,7 @@ static int round_trip(unsigned cycle)
     }
 
     an_request(&request, AN_STATUS);
-    if (!call(AN_STATUS) || reply.status.count != 19)
+    if (!call(AN_STATUS) || (combined ? reply.status.unread != 19 : reply.status.count != 19))
         return 0;
     an_request(&request, AN_READ_ALL);
     request.revision = reply.status.revision;
@@ -131,13 +139,18 @@ int main(int argc, char **argv)
     struct ANClock timer;
     unsigned rounds = argc > 1 ? (unsigned)atoi(argv[1]) : 12;
     unsigned i;
-    if (!rounds || rounds > 100 || active() || an_option(AN_HISTORY_OPT) || !an_clock_open(&timer))
+    combined = argc > 2 && !strcmp(argv[2], "HISTORY");
+    if (!rounds || rounds > 100 || active() || an_presenter_running() ||
+        an_option(AN_HISTORY_OPT) != combined || an_option(AN_TOAST_OPT) != combined ||
+        !an_clock_open(&timer))
         return 20;
     for (i = 1; i <= rounds; ++i) {
         if (!round_trip(i))
             break;
     }
     an_close(&client);
+    if (combined)
+        an_stop_presenter();
     an_clock_close(&timer);
     if (i <= rounds) {
         printf("FAIL cycle %u\n", i);

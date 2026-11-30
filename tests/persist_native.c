@@ -1,6 +1,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <proto/dos.h>
+#include <proto/exec.h>
 #include "aminotis.h"
 #include "settings.h"
 
@@ -12,6 +13,55 @@ static int fail(const char *reason)
     printf("FAIL %s\n", reason);
     an_close(&client);
     return 20;
+}
+
+static int upgrade_history(int seed)
+{
+    struct ANRequest request;
+    ANNumber read_id = 0;
+    unsigned i, read = 0, unread = 0;
+    if (seed) {
+        for (i = 0; i < 20; ++i) {
+            an_request(&request, AN_STATUS);
+            if (an_call(&client, &request, &response, 50) == AN_OK)
+                break;
+            Delay(25);
+        }
+        if (i == 20)
+            return fail("0.1 gateway did not become available");
+        for (i = 0; i < 2; ++i) {
+            int result;
+            an_request(&request, AN_POST);
+            strcpy(request.event.app, "UpgradeQA");
+            strcpy(request.event.title, i ? "Unread across upgrade" : "Read across upgrade");
+            result = an_call(&client, &request, &response, 100);
+            if (result != AN_OK) {
+                printf("Upgrade seed post returned %d\n", result);
+                return fail("seed upgrade history");
+            }
+            if (!i)
+                read_id = response.id;
+        }
+        an_request(&request, AN_READ);
+        an_use_cursor(&request, &response.status);
+        request.id = read_id;
+        if (an_call(&client, &request, &response, 50) != AN_OK)
+            return fail("seed acknowledged history");
+        return 0;
+    }
+    an_request(&request, AN_LIST);
+    strcpy(request.event.app, "UpgradeQA");
+    if (an_call(&client, &request, &response, 50) != AN_OK || response.count != 2)
+        return fail("upgrade history count");
+    for (i = 0; i < response.count; ++i) {
+        const struct ANEvent *event = &response.page.events[i];
+        read += !event->unread && !strcmp(event->title, "Read across upgrade");
+        unread += event->unread && !strcmp(event->title, "Unread across upgrade");
+    }
+    if (read != 1 || unread != 1 || !an_option(AN_BOOT_OPT) || !an_option(AN_HISTORY_OPT))
+        return fail("upgrade did not preserve history or boot settings");
+    puts("PASS running gateway restored both read states and kept boot and save options");
+    return 0;
 }
 
 static int shared_state(const char *mode)
@@ -84,6 +134,23 @@ int main(int argc, char **argv)
 {
     struct ANRequest request;
     ANNumber id, epoch, fraction;
+    if (argc > 1 && (!strcmp(argv[1], "TOASTSON") || !strcmp(argv[1], "TOASTSOFF"))) {
+        int gateway, presenter, expected = !strcmp(argv[1], "TOASTSON");
+        Forbid();
+        gateway = FindPort(AN_PORT) != NULL;
+        presenter = FindPort(AN_PRESENTER_PORT) != NULL;
+        Permit();
+        if (gateway != expected || presenter != expected)
+            return fail("gateway and toast daemon lifecycle");
+        puts(expected ? "PASS gateway and toast daemon running" :
+                        "PASS gateway and toast daemon stopped");
+        return 0;
+    }
+    if (argc > 1 && (!strcmp(argv[1], "UPGRADESEED") || !strcmp(argv[1], "UPGRADEVERIFY"))) {
+        int result = upgrade_history(!strcmp(argv[1], "UPGRADESEED"));
+        an_close(&client);
+        return result;
+    }
     if (argc > 1 && (!strcmp(argv[1], "SYNCMUTATE") || !strcmp(argv[1], "SYNCRESTORE"))) {
         int result = shared_state(argv[1]);
         an_close(&client);

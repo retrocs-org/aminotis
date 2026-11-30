@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.2
+
+- Fix startup crashes on small AmigaDOS stacks by linking the runtime stack switch.
+- Give Workbench toast actions visible borders and size the controls for the screen font.
+- Keep gateway requests safe when a client times out during dispatch.
+- Fixed installer maintenance waiting for an enabled toast daemon to exit.
+- Added persistent Preferences control for the independent Workbench toast daemon.
+
+- Added Open and Dismiss controls to Workbench toasts and grouped bursts from the same source.
+- Added a manager for editing and removing saved Dashboard source rules.
+- Show notification expiry countdowns and filter the Dashboard to expiring entries.
+- Added website troubleshooting and stale-cursor recovery guidance.
+- Report history write failures without an interactive requester and retry sooner after a failure.
+- Added separate burst outcome counts and optional Dashboard redraw timing.
+- Added machine-readable Shell gateway health and exit codes.
+- Added saved Dashboard-only rules for source visibility.
+- Added a developer integration guide to the website.
+- Added a Dashboard warnings-and-errors view that works with the source filter.
+- Added native QA for read and dismiss synchronization after reconnecting.
+- Added a subscriber walkthrough and a copyable Shell quickstart.
+- Added release dates, system requirements, and upgrade guidance to Downloads.
+
 ## 0.1
 
 - Added a standalone AmigaOS service, native dashboard and service controller.

@@ -92,6 +92,7 @@ static int check_clipboard(void)
 int main(void)
 {
     struct DiskObject *logo = GetDiskObject("SYS:Prefs/AmiNotisPrefs");
+    BPTR installed_dashboard, installed_prefs;
     int dashboard, preferences;
     if (!logo)
         logo = GetDiskObject("AmiNotis:AmiNotisPrefs");
@@ -108,7 +109,15 @@ int main(void)
         return 20;
     }
     puts("PASS clipboard FTXT round trip with notification content omitted");
-    dashboard = check_window("AmiNotis:AmiNotisDashboard", "AmiNotis Dashboard", "AMINOTIS.DASHBOARD");
-    preferences = check_window("AmiNotis:AmiNotisPrefs", "AmiNotis Preferences", "AMINOTIS.PREFS");
+    installed_dashboard = Lock("SYS:Utilities/AmiNotisDashboard", ACCESS_READ);
+    installed_prefs = Lock("SYS:Prefs/AmiNotisPrefs", ACCESS_READ);
+    if (installed_dashboard)
+        UnLock(installed_dashboard);
+    if (installed_prefs)
+        UnLock(installed_prefs);
+    dashboard = check_window(installed_dashboard ? "SYS:Utilities/AmiNotisDashboard" :
+                             "AmiNotis:AmiNotisDashboard", "AmiNotis Dashboard", "AMINOTIS.DASHBOARD");
+    preferences = check_window(installed_prefs ? "SYS:Prefs/AmiNotisPrefs" :
+                               "AmiNotis:AmiNotisPrefs", "AmiNotis Preferences", "AMINOTIS.PREFS");
     return dashboard && preferences ? 0 : 20;
 }

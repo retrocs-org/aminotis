@@ -16,6 +16,7 @@ $asset = static fn(string $name, string $url): array =>
     ['state' => 'uploaded', 'name' => $name, 'size' => 1024, 'browser_download_url' => $url];
 $raw = [
     'tag_name' => 'v0.1', 'draft' => false, 'prerelease' => false,
+    'published_at' => '2026-11-27T01:29:00Z',
     'assets' => [
         $asset('AmiNotis-0.1.lha', $prefix . 'AmiNotis-0.1.lha'),
         $asset('AmiNotis-0.1.lha.sha256', $prefix . 'AmiNotis-0.1.lha.sha256'),
@@ -36,6 +37,7 @@ try {
     expect($files[1]['url'] === null, 'Unexpected external URLs are ignored');
     expect($files[2]['url'] === $base . '/archive/refs/tags/v0.1.tar.gz', 'Tagged source fallback');
     expect($catalog['release']['version'] === '0.1', 'Newest stable version is featured');
+    expect($catalog['release']['date'] === '2026-11-27', 'Published date is available');
     expect(count($catalog['earlier']) === 1 &&
         $catalog['earlier'][0]['files'][0]['url'] === $base . '/releases/download/0.0.5/AmiNotis-0.0.5.lha',
         'Earlier releases include their runtime and exclude prereleases');
