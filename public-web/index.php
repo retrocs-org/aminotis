@@ -65,7 +65,19 @@ function html(string $text): string
             <a class="capture-link" href="assets/screenshots/dashboard.png">
                 <img src="assets/screenshots/dashboard.png" width="636" height="482" alt="AmiNotis Dashboard showing sample backup and disk notifications">
             </a>
-            <figcaption>AmiNotis 0.2 running in Workbench with sample notifications.</figcaption>
+            <figcaption>AmiNotis Dashboard in Workbench with sample notifications.</figcaption>
+        </figure>
+    </section>
+
+    <section class="frame native-prefs" id="workbench-toasts" aria-labelledby="toasts-heading">
+        <div>
+            <h2 id="toasts-heading">Workbench toasts</h2>
+            <p>Enable Workbench toasts in Preferences to see new notifications on your desktop. Open an alert in Dashboard or dismiss it from Workbench.</p>
+        </div>
+        <figure>
+            <a class="capture-link" href="assets/screenshots/toast.png">
+                <img src="assets/screenshots/toast.png" width="640" height="488" alt="Workbench desktop with a Nightly backup complete toast and Open and Dismiss buttons" loading="lazy">
+            </a>
         </figure>
     </section>
 
@@ -85,18 +97,22 @@ function html(string $text): string
     <section class="integration" id="integrate" aria-labelledby="integration-heading">
         <div class="frame integration-content">
             <h2 id="integration-heading">The connection behind every notification.</h2>
-            <p class="integration-intro">Apps send events. AmiNotis shares one inbox with every client.</p>
+            <p class="integration-intro">Apps send alerts to AmiNotis. Dashboard and the NovaDock tile share the same inbox.</p>
 
             <figure class="integration-map" aria-label="Notification sources connect to the AmiNotis bridge, which shares inbox state with multiple clients.">
                 <div class="flow-bank flow-sources">
                     <h3>Sources</h3>
                     <ul>
-                        <li><strong><a href="https://amirocket.retrocs.org/">AmiRocket</a></strong><small>Unread activity</small></li>
+                        <li><strong><a href="https://amirocket.retrocs.org/">AmiRocket</a></strong><small>Chat and mention alerts</small></li>
+                        <li><strong><a href="https://amihass.retrocs.org/">AmiHASS</a></strong><small>Connection and Home Assistant alerts</small></li>
+                        <li><strong><a href="https://bitskim.retrocs.org/">BitSkim</a></strong><small>Amiga transfer results</small></li>
+                        <li><strong><a href="https://beam68.retrocs.org/">Beam68</a></strong><small>Downloads and manual index results</small></li>
+                        <li><strong><a href="https://novadock.retrocs.org/">NovaDock</a></strong><small>Optional dock notices</small></li>
                         <li><strong>AmIRC</strong><small>Message hooks</small></li>
                         <li><strong>Apps and scripts</strong><small>Custom events</small></li>
                     </ul>
                 </div>
-                <div class="flow-link"><span>ARexx · SDK</span><span class="flow-arrow" aria-hidden="true">→</span></div>
+                <div class="flow-link"><span>Native port · ARexx</span><span class="flow-arrow" aria-hidden="true">→</span></div>
                 <div class="flow-bridge">
                     <img class="mark" src="assets/aminotis-mark.png" alt="" width="28" height="28">
                     <strong>AmiNotis</strong>
@@ -107,12 +123,24 @@ function html(string $text): string
                     <h3>Clients</h3>
                     <ul>
                         <li><strong>Dashboard</strong><small>Read and dismiss</small></li>
-                        <li><strong><a href="https://novadock.retrocs.org/">NovaDock</a></strong><small>Planned plugin</small></li>
+                        <li><strong><a href="https://novadock.retrocs.org/">NovaDock</a></strong><small>AmiNotis tile and live inbox</small></li>
                         <li><strong>Other clients</strong><small>Custom views and alerts</small></li>
                     </ul>
                 </div>
                 <figcaption>Read and dismissal changes sync across clients.</figcaption>
             </figure>
+
+            <details class="integration-details">
+                <summary>Set up an app</summary>
+                <p>Install AmiNotis 0.2 or later and start the service. NovaDock includes the integration from 0.6. The other examples describe integration builds in development.</p>
+                <ul>
+                    <li><strong>AmiRocket 0.3</strong> uses the running service by default. Go to Preferences → Notifications to send a test alert or opt in to message previews.</li>
+                    <li><strong>AmiHASS 0.4</strong> uses General Settings → AmiNotis alerts. Enable Live updates and turn off Low memory mode to forward Home Assistant persistent notifications.</li>
+                    <li><strong>BitSkim 0.3</strong> uses Preferences → Notifications → Use AmiNotis notifications on Amiga. Transfer results are enabled by default when the service is running.</li>
+                    <li><strong>Beam68 development build</strong> uses Preferences → Notifications → AmiNotis notifications. It reports manual indexing and Aminet Browser downloads.</li>
+                    <li><strong>NovaDock</strong> adds the AMINOTIS tile through Preferences → Organize → Add → Plugin. Enable Send alerts to AmiNotis separately in General Preferences to forward dock notices.</li>
+                </ul>
+            </details>
 
             <details class="integration-details">
                 <summary>Shell, ARexx and C SDK examples</summary>
@@ -216,7 +244,7 @@ function html(string $text): string
             <li><strong><code>storage=failed</code>.</strong> Check free space and write access on the volume containing <code>ENVARC:AmiNotis</code>. The writer retries while the gateway runs.</li>
         </ul>
         <p>In Preferences, choose <strong>Show service log</strong> to open <code>RAM:AmiNotis-service.log</code>.</p>
-        <figure>
+        <figure class="diagnostics-preview">
             <a class="capture-link" href="assets/screenshots/diagnostics.png">
                 <img src="assets/screenshots/diagnostics.png" width="200" height="202" alt="AmiNotis Diagnostics showing inbox capacity, unread count, sources, drops, and revision" loading="lazy">
             </a>

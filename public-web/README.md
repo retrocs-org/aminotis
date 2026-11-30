@@ -31,4 +31,5 @@ Deploy the website from `public-web` or from the prepared release’s
 The PNGs in `assets/screenshots` are cropped FS-UAE captures of the AmiNotis
 0.2 runtime running on an emulated Amiga 4000. Dashboard and
 Diagnostics show sample backup and disk notifications. Preferences shows
-the Workbench toast daemon switch and running status.
+the Workbench toast daemon switch and running status. The toast capture shows
+a sample MyBackup notification on the Workbench desktop.
